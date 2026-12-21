@@ -1,9 +1,23 @@
+@font-face {
+  font-family: "Onest";
+  src: url("/Onest/Onest-VariableFont_wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Momo Trust Display";
+  src: url("/Momo_Trust_Display/MomoTrustDisplay-Regular.ttf")
+    format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
 * {
   box-sizing: border-box;
 }
 :root {
+  font-synthesis: none;
   font:
-    14px "Inter Variable",
+    14px "Onest",
     sans-serif;
   background: white;
   --soft: #5c5a58;
@@ -63,7 +77,7 @@ strong svg.lucide {
 em,
 .badge {
   font:
-    500 12px "Inter Variable",
+    500 12px "Onest",
     sans-serif;
   padding: 5px 9px;
   border-radius: 6px;
@@ -541,4 +555,16 @@ dialog::backdrop {
 
 .alerts .event-grid {
   margin-top: 0;
+}
+dialog h2 button {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border-radius: 50%;
+}
+dialog h2 button:hover {
+  background: var(--paper);
 }

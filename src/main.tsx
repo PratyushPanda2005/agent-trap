@@ -1,8 +1,8 @@
+import Landing from "./Landing";
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, useLocation } from "react-router-dom";
 import {
-  ShieldCheck,
   LayoutDashboard,
   Activity,
   Bot,
@@ -28,7 +28,6 @@ import {
   Tooltip,
 } from "recharts";
 import { agents, scenarios, simulate, seed, levels, type Entry } from "./demo";
-import "@fontsource-variable/inter";
 import "./metal.css";
 import "./style.css";
 const names = [
@@ -43,7 +42,7 @@ const names = [
   "Settings",
 ];
 const paths = [
-  "/",
+  "/dashboard",
   "/monitor",
   "/agents",
   "/threats",
@@ -122,7 +121,7 @@ function EventGrid({
 }
 function App() {
   const { pathname } = useLocation();
-  const page = Math.max(0, paths.indexOf(pathname));
+  const page = paths.indexOf(pathname);
   const [events, setEvents] = useState<Entry[]>(seed),
     [threshold, setThreshold] = useState(60),
     [detail, open] = useState<Entry | null>(null),
@@ -132,6 +131,11 @@ function App() {
     [notice, notify] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    window.scrollTo(0, 0);
+    document.title =
+      page < 0
+        ? "AgentTrap | AI agent security demo"
+        : names[page] + " | AgentTrap";
     search("");
     select("");
     open(null);
@@ -185,6 +189,7 @@ function App() {
     notify("Request #" + detail.id + " · " + decision);
     open(null);
   }
+  if (page < 0) return <Landing />;
   return (
     <>
       <nav aria-label="Console">
@@ -207,10 +212,9 @@ function App() {
       </nav>
       <main>
         <header>
-          <strong>
-            <ShieldCheck />
-            AgentTrap
-          </strong>
+          <Link to="/">
+            <strong>AgentTrap</strong>
+          </Link>
           <ChevronRight />
           <div className="metal-chip avatar">AT</div>{" "}
           <span>Local workspace</span>

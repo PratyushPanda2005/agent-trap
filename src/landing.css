@@ -1,0 +1,354 @@
+.landing h1,
+.landing .brand {
+  font-family: "Momo Trust Display", sans-serif;
+}
+.landing {
+  color: #161616;
+  --blue: #1268e4;
+  font-size: 16px;
+}
+.landing main,
+.landing footer,
+.topbar {
+  width: min(1120px, 92%);
+  margin: auto;
+  padding: 0;
+}
+.landing footer,
+.topbar,
+.actions,
+.landing summary,
+.sample > div,
+.features span {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  font-weight: 550;
+}
+.topbar,
+.landing footer {
+  height: 82px;
+  font-size: 15px;
+}
+.landing .brand {
+  font-weight: 750;
+  font-size: 22px;
+  letter-spacing: -1px;
+  margin-right: auto;
+  gap: 6px;
+}
+.landing a:hover {
+  color: var(--blue);
+}
+.landing .launch,
+.actions > a {
+  background: var(--blue);
+  color: white;
+  padding: 15px 20px;
+  font-weight: 600;
+  border-radius: 999px;
+  justify-content: center;
+  gap: 10px;
+}
+.landing .launch:hover {
+  color: white;
+  background: #084fb6;
+}
+.topbar .launch {
+  background: #191919;
+  padding: 11px 16px;
+}
+.hero,
+.demo {
+  display: grid;
+  grid-template-columns: 1.18fr 1fr;
+  align-items: center;
+  gap: 2%;
+}
+.hero {
+  padding: 64px 0 74px;
+}
+.landing img {
+  width: 100%;
+  display: block;
+}
+.landing h1,
+.landing h2,
+.landing h3 {
+  font-weight: 730;
+  line-height: 1.03;
+  letter-spacing: -0.055em;
+  text-wrap: balance;
+  margin: 0;
+}
+.landing h1 {
+  font-size: clamp(44px, 6.05vw, 74px);
+}
+.landing p {
+  color: #505050;
+  font-size: 18px;
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+  margin: 18px 0 28px;
+}
+.hero p {
+  max-width: 505px;
+  font-size: clamp(19px, 1.9vw, 23px);
+  margin: 24px 0 30px;
+}
+.actions {
+  gap: 12px;
+}
+.actions > a + a {
+  background: #edf5ff;
+  color: #105cba;
+}
+.actions > a + a:hover {
+  background: #dfedff;
+}
+.preview {
+  display: block;
+  background: linear-gradient(145deg, #fafdff99, #e8f2feee 65%);
+  border: 1px solid #d9e6f8;
+  padding: 5% 6% 0;
+  border-radius: 24px;
+  overflow: hidden;
+}
+.preview img {
+  border-radius: 14px 14px 0 0;
+  box-shadow: 0 10px 42px #34496a28;
+  border: 1px solid #10101015;
+}
+.landing .block {
+  padding-top: 110px;
+}
+.landing h2 {
+  display: block;
+  font-size: clamp(36px, 4.2vw, 54px);
+  margin-bottom: 36px;
+}
+.landing h3 {
+  font-size: 26px;
+  letter-spacing: -0.04em;
+}
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+.features a {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  background: #fff4dc;
+  padding: 32px;
+  border-radius: 20px;
+  gap: 0;
+}
+.features a:nth-child(2) {
+  background: #f1edff;
+}
+.features a:nth-child(3) {
+  background: #e7f7ef;
+}
+.features a > svg {
+  width: 38px;
+  height: 38px;
+  margin-bottom: 48px;
+}
+.features span {
+  margin-top: auto;
+  gap: 5px;
+  font-size: 15px;
+}
+.demo {
+  gap: 10%;
+  grid-template-columns: 1fr 1.1fr;
+}
+.demo h2,
+.closing h2 {
+  margin-bottom: 18px;
+}
+.demo button,
+.landing summary,
+.sample > div {
+  width: 100%;
+  justify-content: space-between;
+  border-top: 1px solid #ddd;
+  padding: 20px 0;
+  font-size: 18px;
+  font-weight: 550;
+}
+.demo button[aria-pressed="true"],
+.demo button:hover,
+.sample a {
+  color: var(--blue);
+}
+.sample {
+  padding: 40px;
+  background: #f7f7f5;
+  border-radius: 22px;
+}
+.sample code {
+  display: block;
+  margin-bottom: 22px;
+  font-size: 15px;
+}
+.sample a {
+  margin-top: 16px;
+  font-weight: 600;
+}
+.landing #faq {
+  max-width: 810px;
+  margin: auto;
+}
+.landing summary {
+  list-style: none;
+  padding: 24px 0;
+}
+.landing summary::-webkit-details-marker {
+  display: none;
+}
+.landing details[open] svg {
+  transform: rotate(45deg);
+}
+.landing details p {
+  margin-top: 0;
+}
+.closing {
+  text-align: center;
+  padding-bottom: 100px;
+}
+.closing a {
+  width: fit-content;
+  margin: auto;
+}
+.landing footer {
+  border-top: 1px solid #ddd;
+}
+@media (max-width: 900px) {
+  .features a {
+    padding: 22px;
+  }
+  .landing h3 {
+    font-size: 22px;
+  }
+  .demo {
+    gap: 5%;
+  }
+  .sample {
+    padding: 25px;
+  }
+  .actions > a {
+    font-size: 14px;
+    padding: 14px;
+  }
+}
+@media (max-width: 760px) {
+  .topbar > a:not(.brand, .launch) {
+    display: none;
+  }
+  .topbar,
+  .landing footer {
+    height: 70px;
+    gap: 12px;
+    font-size: 13px;
+  }
+  .landing .brand {
+    font-size: 18px;
+  }
+  .topbar .launch {
+    padding: 10px;
+  }
+  .hero,
+  .demo,
+  .features {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .hero {
+    text-align: center;
+    padding: 48px 0 30px;
+  }
+  .hero img {
+    max-width: 350px;
+    margin: auto;
+  }
+  .landing h1 {
+    font-size: clamp(36px, 11.3vw, 66px);
+  }
+  .hero p {
+    margin: 20px auto 24px;
+  }
+  .actions {
+    justify-content: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .actions > a {
+    padding: 13px 10px;
+  }
+  .landing .block {
+    padding-top: 68px;
+  }
+  .features a > svg {
+    margin-bottom: 24px;
+  }
+  .preview {
+    border-radius: 14px;
+  }
+  .closing {
+    padding-bottom: 64px;
+  }
+}
+.demo button {
+  border: 1px solid #ddd;
+  border-radius: 999px;
+  padding: 14px 20px;
+  margin-top: 10px;
+  font-size: 16px;
+  text-align: left;
+}
+.demo button:is(:hover, [aria-pressed="true"]) {
+  background: #edf5ff;
+  border-color: #bddaff;
+}
+
+.landing {
+  overflow-x: clip;
+  isolation: isolate;
+}
+.closing {
+  position: relative;
+}
+.closing::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: 145vw;
+  height: 92%;
+  transform: translate(-50%, -50%);
+  background: url("/waves.svg") center / 100% 100% no-repeat;
+  mask-image: linear-gradient(
+    transparent 4%,
+    black 36%,
+    black 64%,
+    transparent 96%
+  );
+}
+@media (prefers-reduced-motion: no-preference) {
+  .closing::before {
+    animation: wave-drift 12s ease-in-out -8s infinite alternate;
+  }
+}
+@keyframes wave-drift {
+  from {
+    transform: translate(-63%, -50%) skewY(-1deg);
+  }
+  to {
+    transform: translate(-37%, -50%) skewY(1deg);
+  }
+}

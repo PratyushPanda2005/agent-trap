@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 520" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky">
+      <stop stop-color="#89ddff"/>
+      <stop offset=".28" stop-color="#8ebaff"/>
+      <stop offset=".52" stop-color="#c7acff"/>
+      <stop offset=".76" stop-color="#8bdcff"/>
+      <stop offset="1" stop-color="#b699ff"/>
+    </linearGradient>
+    <filter id="soft" x="-10%" y="-50%" width="120%" height="200%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <g fill="url(#sky)" filter="url(#soft)">
+    <path opacity=".36" d="M-40 150C440 490 760 -30 1480 250L1480 330C810 110 520 590 -40 230Z"/>
+    <path opacity=".32" d="M-40 320C460 -50 890 530 1480 145L1480 230C860 615 420 60 -40 390Z"/>
+  </g>
+</svg>
