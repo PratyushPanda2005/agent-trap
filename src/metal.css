@@ -1,0 +1,181 @@
+/* Adapted from Krossover apps/web/app/(app)/metal.css */
+
+:root {
+  --card: white;
+
+  --paper: #f4f3f1;
+  --ink: #000000;
+  --ink-grey: #545252;
+  --ink-soft: #444444;
+  --ink-faint: #a9a9a9;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card-foreground: var(--ink);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --secondary: #eae8e4;
+  --secondary-foreground: var(--ink);
+  --muted: #eae8e4;
+  --muted-foreground: #5c5a58;
+  --border: #e0ded9;
+  --input: #e0ded9;
+  --ring: var(--ink);
+
+  color: var(--foreground);
+
+  --metal-haze: #94a5b9;
+  --metal-silver: #a4b8c1;
+  --metal-steel: #7a8da3;
+  --metal-mauve: #59535b;
+  --metal-slate: #58667e;
+  --metal-blue: #607aa2;
+  --metal-indigo: #474c7c;
+  --metal-navy: #333460;
+  --metal-plum: #30141e;
+
+  --pill-shadow:
+    0 0 0 1px color-mix(in oklab, var(--ink) 7%, transparent),
+    0 1px 2px color-mix(in oklab, var(--ink) 6%, transparent),
+    0 8px 18px -8px color-mix(in oklab, var(--metal-navy) 28%, transparent);
+  --pill-shadow-hover:
+    0 0 0 1px color-mix(in oklab, var(--ink) 12%, transparent),
+    0 1px 2px color-mix(in oklab, var(--ink) 8%, transparent),
+    0 10px 22px -8px color-mix(in oklab, var(--metal-navy) 34%, transparent);
+
+  --gold-haze: #cdb27a;
+  --gold-light: #e8d6a8;
+  --gold-mid: #c09b56;
+  --gold-deep: #a47a35;
+  --gold-dark: #5a3f17;
+  --gold-accent: #7b3220;
+  --gold-ink: #7a5719;
+
+  --rose-haze: #d4a294;
+  --rose-light: #eecbbf;
+  --rose-mid: #c58b7b;
+  --rose-deep: #a96758;
+  --rose-dark: #5b2a2e;
+  --rose-accent: #3e1f3d;
+  --rose-ink: #8f4a3c;
+
+  --jade-haze: #93bfad;
+  --jade-light: #c0e0d3;
+  --jade-mid: #70a592;
+  --jade-deep: #3f8a75;
+  --jade-dark: #163f36;
+  --jade-accent: #213a5c;
+  --jade-ink: #2b6b59;
+
+  --violet-haze: #ab9fd6;
+  --violet-light: #d4cbef;
+  --violet-mid: #8e80c2;
+  --violet-deep: #6a5cad;
+  --violet-dark: #2b2358;
+  --violet-accent: #4d1838;
+  --violet-ink: #5a4997;
+
+  --f-haze: var(--metal-haze);
+  --f-light: var(--metal-silver);
+  --f-mid: var(--metal-steel);
+  --f-deep: var(--metal-blue);
+  --f-dark: var(--metal-navy);
+  --f-accent: var(--metal-plum);
+  --f-ink: var(--metal-indigo);
+}
+
+.finish-steel {
+  --f-haze: var(--metal-haze);
+  --f-light: var(--metal-silver);
+  --f-mid: var(--metal-steel);
+  --f-deep: var(--metal-blue);
+  --f-dark: var(--metal-navy);
+  --f-accent: var(--metal-plum);
+  --f-ink: var(--metal-indigo);
+}
+.finish-gold {
+  --f-haze: var(--gold-haze);
+  --f-light: var(--gold-light);
+  --f-mid: var(--gold-mid);
+  --f-deep: var(--gold-deep);
+  --f-dark: var(--gold-dark);
+  --f-accent: var(--gold-accent);
+  --f-ink: var(--gold-ink);
+}
+.finish-rose {
+  --f-haze: var(--rose-haze);
+  --f-light: var(--rose-light);
+  --f-mid: var(--rose-mid);
+  --f-deep: var(--rose-deep);
+  --f-dark: var(--rose-dark);
+  --f-accent: var(--rose-accent);
+  --f-ink: var(--rose-ink);
+}
+.finish-jade {
+  --f-haze: var(--jade-haze);
+  --f-light: var(--jade-light);
+  --f-mid: var(--jade-mid);
+  --f-deep: var(--jade-deep);
+  --f-dark: var(--jade-dark);
+  --f-accent: var(--jade-accent);
+  --f-ink: var(--jade-ink);
+}
+.finish-violet {
+  --f-haze: var(--violet-haze);
+  --f-light: var(--violet-light);
+  --f-mid: var(--violet-mid);
+  --f-deep: var(--violet-deep);
+  --f-dark: var(--violet-dark);
+  --f-accent: var(--violet-accent);
+  --f-ink: var(--violet-ink);
+}
+.metal-orb {
+  background:
+    radial-gradient(
+      circle at 30% 22%,
+      var(--card) 0 8%,
+      color-mix(in oklab, var(--card) 0%, transparent) 30%
+    ),
+    radial-gradient(
+      ellipse 16% 38% at 47% 62%,
+      var(--f-dark),
+      color-mix(in oklab, var(--f-dark) 0%, transparent)
+    ),
+    radial-gradient(
+      ellipse 12% 30% at 72% 34%,
+      var(--f-accent),
+      color-mix(in oklab, var(--f-accent) 0%, transparent)
+    ),
+    radial-gradient(
+      ellipse 34% 24% at 28% 80%,
+      var(--f-deep),
+      color-mix(in oklab, var(--f-deep) 0%, transparent)
+    ),
+    radial-gradient(
+      ellipse 26% 30% at 80% 74%,
+      var(--f-mid),
+      color-mix(in oklab, var(--f-mid) 0%, transparent)
+    ),
+    radial-gradient(
+      circle at 40% 36%,
+      var(--card) 0 18%,
+      var(--f-light) 62%,
+      var(--f-haze) 100%
+    );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--f-dark) 12%, transparent),
+    inset -2px -3px 6px color-mix(in oklab, var(--f-dark) 22%, transparent);
+}
+
+.metal-chip {
+  background: linear-gradient(
+    150deg,
+    var(--card) 12%,
+    color-mix(in oklab, var(--f-light) 70%, var(--card)) 70%,
+    color-mix(in oklab, var(--f-mid) 45%, var(--card)) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--f-dark) 12%, transparent),
+    inset 0 1px 0 var(--card),
+    0 1px 2px color-mix(in oklab, var(--f-dark) 10%, transparent);
+}
