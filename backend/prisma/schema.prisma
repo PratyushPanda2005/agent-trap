@@ -1,0 +1,23 @@
+// AgentTrap Prisma Schema (Phase 1 Foundation)
+//
+// This schema configures the PostgreSQL datasource and Prisma Client generator
+// so the backend can verify database connectivity and evolve incrementally.
+//
+// Upcoming domain models (to be added in subsequent phases):
+// - Agent
+// - SecurityEvent
+// - ToolCall
+// - ThreatDetection
+// - Policy
+// - ApprovalRequest
+// - AuditLog
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
