@@ -1,5 +1,5 @@
 import type { Response } from "express";
-import type { ApiResponse } from "../types/common.types";
+import type { ApiResponse, PaginationMeta } from "../types/common.types";
 
 export function sendSuccess<T>(
   res: Response,
@@ -11,6 +11,22 @@ export function sendSuccess<T>(
     success: true,
     message,
     ...(data !== undefined ? { data } : {}),
+  };
+  return res.status(statusCode).json(payload);
+}
+
+export function sendPaginated<T>(
+  res: Response,
+  message: string,
+  data: T[],
+  meta: PaginationMeta,
+  statusCode = 200,
+): Response<ApiResponse<T[]>> {
+  const payload: ApiResponse<T[]> = {
+    success: true,
+    message,
+    data,
+    meta,
   };
   return res.status(statusCode).json(payload);
 }
@@ -32,4 +48,3 @@ export function sendError(
   };
   return res.status(statusCode).json(payload);
 }
-

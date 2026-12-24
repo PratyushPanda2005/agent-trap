@@ -21,6 +21,10 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
     .default("info"),
+  DETECTION_UNAVAILABLE_DECISION: z
+    .enum(["BLOCK", "APPROVAL_REQUIRED"])
+    .default("BLOCK"),
+  APPROVAL_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
 });
 
 const parsed = envSchema.safeParse(process.env);

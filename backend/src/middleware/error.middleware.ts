@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
 import { env } from "../config/env";
@@ -48,6 +49,30 @@ export function errorMiddleware(
     return;
   }
 
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === "P2002") {
+      sendError(res, 409, "Resource already exists", "CONFLICT");
+      return;
+    }
+    if (err.code === "P2025") {
+      sendError(res, 404, "Resource not found", "NOT_FOUND");
+      return;
+    }
+    if (err.code === "P2003") {
+      sendError(res, 400, "Invalid resource reference", "INVALID_REFERENCE");
+      return;
+    }
+    logger.error({ code: err.code }, "Database request error");
+    sendError(res, 500, "Database operation failed", "DATABASE_ERROR");
+    return;
+  }
+
+  if (err instanceof Prisma.PrismaClientInitializationError) {
+    logger.error("Database initialization error");
+    sendError(res, 503, "Database is unavailable", "DATABASE_UNAVAILABLE");
+    return;
+  }
+
   if (
     err instanceof SyntaxError &&
     "status" in err &&
@@ -68,4 +93,3 @@ export function errorMiddleware(
 
   sendError(res, 500, message, "INTERNAL_ERROR");
 }
-
