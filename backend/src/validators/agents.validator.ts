@@ -5,6 +5,15 @@ export const idParamSchema = z.object({
   id: z.string().min(1),
 });
 
+export const agentSessionParamSchema = z.object({
+  id: z.string().min(1),
+  sessionId: z.string().min(1),
+});
+
+export const createAgentSessionBodySchema = z.object({
+  metadata: z.record(z.unknown()).optional(),
+});
+
 export const agentStatusSchema = z.enum(["ACTIVE", "PAUSED", "DISABLED"]);
 
 export const listAgentsQuerySchema = paginationQuerySchema.extend({

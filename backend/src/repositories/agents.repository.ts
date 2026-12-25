@@ -87,3 +87,31 @@ export async function deleteAgent(id: string) {
   return prisma.agent.delete({ where: { id } });
 }
 
+export async function findAgentSessions(agentId: string) {
+  return prisma.agentSession.findMany({
+    where: { agentId },
+    orderBy: { startedAt: "desc" },
+    take: 50,
+  });
+}
+
+export async function createAgentSession(
+  agentId: string,
+  metadata?: Prisma.InputJsonValue,
+) {
+  return prisma.agentSession.create({
+    data: {
+      agentId,
+      status: "ACTIVE",
+      ...(metadata !== undefined ? { metadata } : {}),
+    },
+  });
+}
+
+export async function closeAgentSession(agentId: string, sessionId: string) {
+  return prisma.agentSession.updateMany({
+    where: { id: sessionId, agentId, status: "ACTIVE" },
+    data: { status: "CLOSED", endedAt: new Date() },
+  });
+}
+

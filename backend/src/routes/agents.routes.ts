@@ -2,7 +2,9 @@ import { Router } from "express";
 import * as agentsController from "../controllers/agents.controller";
 import { validateRequest } from "../middleware/validation.middleware";
 import {
+  agentSessionParamSchema,
   createAgentBodySchema,
+  createAgentSessionBodySchema,
   idParamSchema,
   listAgentsQuerySchema,
   updateAgentBodySchema,
@@ -34,6 +36,24 @@ agentsRouter.delete(
   "/:id",
   validateRequest({ params: idParamSchema }),
   agentsController.deleteAgent,
+);
+agentsRouter.get(
+  "/:id/sessions",
+  validateRequest({ params: idParamSchema }),
+  agentsController.listAgentSessions,
+);
+agentsRouter.post(
+  "/:id/sessions",
+  validateRequest({
+    params: idParamSchema,
+    body: createAgentSessionBodySchema,
+  }),
+  agentsController.createAgentSession,
+);
+agentsRouter.post(
+  "/:id/sessions/:sessionId/close",
+  validateRequest({ params: agentSessionParamSchema }),
+  agentsController.closeAgentSession,
 );
 
 export default agentsRouter;

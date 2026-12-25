@@ -143,8 +143,12 @@ All endpoints return `{ success, message, data?, meta?, error? }`. Paginated end
 | `POST` | `/api/agents` | Create an agent |
 | `PATCH` | `/api/agents/:id` | Update an agent |
 | `DELETE` | `/api/agents/:id` | Delete an agent |
+| `GET` | `/api/agents/:id/sessions` | List recent sessions for an agent |
+| `POST` | `/api/agents/:id/sessions` | Open a new agent session |
+| `POST` | `/api/agents/:id/sessions/:sessionId/close` | Close an active agent session |
 | `GET` | `/api/events` | List security events (filter by `agentId`, `severity`, `decision`, `toolName`, `minRisk`, `hours`, `search`) |
 | `GET` | `/api/events/threats` | List threat events (`minRisk` defaults to `50`) |
+| `GET` | `/api/threats` | Alias for `/api/events/threats` |
 | `GET` | `/api/events/:id` | Get full event details (tool call, threat analysis, approval, audit logs) |
 | `POST` | `/api/events` | Record a security event with tool call, threat analysis, policy evaluation, and audit log |
 | `GET` | `/api/tool-calls` | List intercepted tool calls (filter by `agentId`, `toolName`, `status`) |
@@ -158,7 +162,8 @@ All endpoints return `{ success, message, data?, meta?, error? }`. Paginated end
 | `DELETE` | `/api/policies/:id` | Delete a policy |
 | `GET` | `/api/audit-logs` | List audit logs (filter by `agentId`, `eventId`, `decision`, `action`, `search`) |
 | `GET` | `/api/analytics/dashboard` | Dashboard KPIs, 24-bucket `severityTimeline`, and `recentActivity` (`?hours=24`) |
-| `POST` | `/api/gateway/intercept` | Intercept a tool call, call `evaluatePolicy()` before execution, block `BLOCK`, hold `APPROVAL_REQUIRED` with request-bound single-use approval, or allow `ALLOW` |
+| `GET` | `/api/gateway/tools` | Discover downstream MCP tools from `mock-mcp-server` (HTTP via `MOCK_MCP_URL` or local stdio) |
+| `POST` | `/api/gateway/intercept` | Intercept a tool call, call `evaluatePolicy()` before execution, block `BLOCK`, hold `APPROVAL_REQUIRED` with request-bound single-use approval, or allow `ALLOW` (invoking downstream MCP tool when available) |
 | `POST` | `/api/gateway/approvals/:id/execute` | Revalidate an approved request (expiry, single-use, SHA-256 request binding, and policy re-check) before execution |
 
 ---

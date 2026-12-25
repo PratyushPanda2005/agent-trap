@@ -6,10 +6,38 @@ import * as policiesRepo from "../repositories/policies.repository";
 import { computeRequestHash } from "../utils/request-hash";
 import { deriveSeverity } from "./events.service";
 import {
+  callDownstreamTool,
+  isDownstreamMcpAvailable,
+} from "./mcp-client.service";
+import {
   evaluatePolicy,
   type DetectionContext,
   type GatewayDecision,
 } from "./policy-engine.service";
+
+const MOCK_MCP_TOOLS = new Set([
+  "read_email",
+  "read_file",
+  "send_email",
+  "list_files",
+  "search_documents",
+]);
+
+async function executeDownstreamOrStub(
+  toolName: string,
+  args: Record<string, unknown>,
+  modeFallback: string,
+) {
+  if (MOCK_MCP_TOOLS.has(toolName) && isDownstreamMcpAvailable()) {
+    return callDownstreamTool(toolName, args);
+  }
+  return {
+    executed: true,
+    mode: modeFallback,
+    toolName,
+    durationMs: 0,
+  };
+}
 
 function mapGatewayDecision(decision: GatewayDecision): PolicyDecision {
   if (decision === "BLOCK") return "BLOCKED";
@@ -80,6 +108,15 @@ export async function interceptToolCall(input: {
     Date.now() + env.APPROVAL_TTL_MINUTES * 60 * 1000,
   );
 
+  const executionPayload =
+    evaluation.decision === "ALLOW"
+      ? await executeDownstreamOrStub(
+          input.toolName,
+          input.arguments,
+          "gateway-stub",
+        )
+      : undefined;
+
   return prisma.$transaction(async (tx) => {
     const toolCall = await tx.toolCall.create({
       data: {
@@ -90,14 +127,10 @@ export async function interceptToolCall(input: {
         resource: input.resource,
         requestHash,
         status: toolCallStatus,
-        executionResult:
-          evaluation.decision === "ALLOW"
-            ? ({
-                executed: true,
-                mode: "gateway-stub",
-                toolName: input.toolName,
-              } as Prisma.InputJsonValue)
-            : undefined,
+        durationMs: executionPayload?.durationMs,
+        executionResult: executionPayload
+          ? (executionPayload as unknown as Prisma.InputJsonValue)
+          : undefined,
         threatAnalysis: {
           create: {
             isMalicious: detection.isMalicious ?? false,
@@ -295,6 +328,12 @@ export async function executeApprovedToolCall(input: {
     );
   }
 
+  const downstreamOutput = await executeDownstreamOrStub(
+    input.toolName,
+    input.arguments,
+    "gateway-approved-stub",
+  );
+
   return prisma.$transaction(async (tx) => {
     const usedAt = new Date();
     const updatedApproval = await tx.approval.updateMany({
@@ -319,10 +358,8 @@ export async function executeApprovedToolCall(input: {
     }
 
     const executionResult = {
-      executed: true,
-      mode: "gateway-approved-stub",
+      ...downstreamOutput,
       approvalId: approval.id,
-      toolName: input.toolName,
       executedAt: usedAt.toISOString(),
     };
 
@@ -331,7 +368,8 @@ export async function executeApprovedToolCall(input: {
         where: { id: approval.event.toolCallId },
         data: {
           status: "EXECUTED",
-          executionResult: executionResult as Prisma.InputJsonValue,
+          durationMs: downstreamOutput.durationMs,
+          executionResult: executionResult as unknown as Prisma.InputJsonValue,
         },
       });
     }

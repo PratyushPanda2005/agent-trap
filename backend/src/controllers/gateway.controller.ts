@@ -1,6 +1,20 @@
 import type { NextFunction, Request, Response } from "express";
 import * as gatewayService from "../services/gateway.service";
+import * as mcpClientService from "../services/mcp-client.service";
 import { sendSuccess } from "../utils/api-response";
+
+export async function listDownstreamTools(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const tools = await mcpClientService.listDownstreamTools();
+    sendSuccess(res, "Downstream MCP tools discovered", tools);
+  } catch (error) {
+    next(error);
+  }
+}
 
 export async function interceptToolCall(
   req: Request,

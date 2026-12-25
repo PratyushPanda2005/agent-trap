@@ -7,6 +7,7 @@ import eventsRouter from "./events.routes";
 import gatewayRouter from "./gateway.routes";
 import healthRouter from "./health.routes";
 import policiesRouter from "./policies.routes";
+import threatsRouter from "./threats.routes";
 import toolCallsRouter from "./tool-calls.routes";
 
 const apiRouter = Router();
@@ -14,6 +15,7 @@ const apiRouter = Router();
 apiRouter.use("/health", healthRouter);
 apiRouter.use("/agents", agentsRouter);
 apiRouter.use("/events", eventsRouter);
+apiRouter.use("/threats", threatsRouter);
 apiRouter.use("/tool-calls", toolCallsRouter);
 apiRouter.use("/approvals", approvalsRouter);
 apiRouter.use("/policies", policiesRouter);

@@ -17,6 +17,18 @@ services:
       timeout: 5s
       retries: 10
 
+  mock-mcp-server:
+    build:
+      context: ./mock-mcp-server
+    container_name: agenttrap-mock-mcp
+    restart: unless-stopped
+    profiles: ["tools"]
+    environment:
+      PORT: 5002
+      MCP_TRANSPORT: http
+    ports:
+      - "${MOCK_MCP_PORT:-5002}:5002"
+
 volumes:
   agenttrap_postgres_data:
 

@@ -9,6 +9,8 @@ import {
 
 const gatewayRouter = Router();
 
+gatewayRouter.get("/tools", gatewayController.listDownstreamTools);
+
 gatewayRouter.post(
   "/intercept",
   validateRequest({ body: interceptToolCallBodySchema }),

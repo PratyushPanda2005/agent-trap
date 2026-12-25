@@ -73,3 +73,50 @@ export async function deleteAgent(
   }
 }
 
+export async function listAgentSessions(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const sessions = await agentsService.listAgentSessions(
+      String(req.params.id),
+    );
+    sendSuccess(res, "Agent sessions retrieved", sessions);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createAgentSession(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const session = await agentsService.createAgentSession(
+      String(req.params.id),
+      req.body?.metadata,
+    );
+    sendSuccess(res, "Agent session created", session, 201);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function closeAgentSession(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await agentsService.closeAgentSession(
+      String(req.params.id),
+      String(req.params.sessionId),
+    );
+    sendSuccess(res, "Agent session closed", result);
+  } catch (error) {
+    next(error);
+  }
+}
+

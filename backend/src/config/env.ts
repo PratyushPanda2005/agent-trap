@@ -25,6 +25,7 @@ const envSchema = z.object({
     .enum(["BLOCK", "APPROVAL_REQUIRED"])
     .default("BLOCK"),
   APPROVAL_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  MOCK_MCP_URL: z.string().url().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

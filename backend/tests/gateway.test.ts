@@ -133,3 +133,25 @@ test("POST /api/gateway/intercept validates request payload", async () => {
   });
 });
 
+test("GET /api/gateway/tools discovers all 5 tools from built mock-mcp-server", async () => {
+  await withServer(async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/api/gateway/tools`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      success: boolean;
+      data: Array<{ name: string }>;
+    };
+    assert.equal(body.success, true);
+    assert.deepEqual(
+      body.data.map((tool) => tool.name).sort(),
+      [
+        "list_files",
+        "read_email",
+        "read_file",
+        "search_documents",
+        "send_email",
+      ],
+    );
+  });
+});
+
