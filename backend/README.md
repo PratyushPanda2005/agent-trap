@@ -1,6 +1,6 @@
-# AgentTrap Backend (Phase 1)
+# AgentTrap Backend (Phase 1 & Phase 2)
 
-Modular Node.js + TypeScript backend foundation for **AgentTrap**, a runtime security gateway for autonomous AI agents.
+Modular Node.js + TypeScript backend for **AgentTrap**, a runtime security gateway for autonomous AI agents.
 
 The existing React/Vite frontend at the repository root remains untouched. All backend code lives inside `backend/`.
 
@@ -8,7 +8,7 @@ The existing React/Vite frontend at the repository root remains untouched. All b
 
 ## Architecture
 
-The backend follows a layered architecture that keeps HTTP concerns separate from business logic and infrastructure configuration:
+The backend follows a layered architecture that keeps HTTP concerns separate from business logic and database access:
 
 ```text
 HTTP Request
@@ -17,19 +17,22 @@ HTTP Request
 Middleware (Helmet, CORS, JSON parser, Pino HTTP logger)
    │
    ▼
-Routes (src/routes/)         → Declare API endpoints
+Routes (src/routes/)             → Declare API endpoints & attach Zod validators
    │
    ▼
-Controllers (src/controllers/) → Parse HTTP input & format responses
+Controllers (src/controllers/)   → Parse HTTP input & format JSON responses
    │
    ▼
-Services (src/services/)     → Application / business logic
+Services (src/services/)         → Business logic & threshold evaluation
+   │
+   ▼
+Repositories (src/repositories/) → Prisma data-access queries & transactions
    │
    ▼
 Config / Prisma (src/config/, prisma/) → Environment, logging, PostgreSQL access
    │
    ▼
-Middleware (not-found, error) → Centralized 404 and error handling
+Middleware (not-found, error)    → Centralized 404, Zod, Prisma & error handling
 ```
 
 `src/app.ts` initializes the Express application without starting a network listener so it can be imported directly in tests. `src/server.ts` handles binding the port and graceful shutdown (including closing the Prisma connection).
@@ -40,155 +43,133 @@ Middleware (not-found, error) → Centralized 404 and error handling
 
 | Path | Responsibility |
 | --- | --- |
-| `prisma/schema.prisma` | PostgreSQL datasource and Prisma Client generator (extensible for future models) |
-| `src/config/env.ts` | Loads `.env` and validates environment variables with Zod |
-| `src/config/database.ts` | Prisma Client singleton, connectivity check, and clean disconnect |
-| `src/config/logger.ts` | Structured Pino logger with sensitive-field redaction |
-| `src/routes/index.ts` | Root `/api` router mounting feature routers |
-| `src/routes/health.routes.ts` | Health check endpoints (`/api/health`, `/api/health/db`) |
-| `src/controllers/health.controller.ts` | HTTP handlers for service and database health checks |
-| `src/services/health.service.ts` | Service and database health evaluation logic |
-| `src/middleware/not-found.middleware.ts` | Structured 404 responses |
-| `src/middleware/error.middleware.ts` | Centralized error handling (`ZodError`, `AppError`, malformed JSON, unexpected errors) |
-| `src/types/common.types.ts` | Shared TypeScript response and health payload types |
-| `src/utils/api-response.ts` | Standard `sendSuccess` and `sendError` JSON helpers |
-| `src/app.ts` | Express app factory and middleware/route wiring |
-| `src/server.ts` | HTTP server startup and graceful shutdown |
+| `../docker-compose.yml` | Root Docker Compose definition for PostgreSQL 17 with persistent volume |
+| `prisma/schema.prisma` | PostgreSQL schema (`Agent`, `AgentSession`, `ToolCall`, `ThreatAnalysis`, `Policy`, `SecurityEvent`, `Approval`, `AuditLog`) |
+| `prisma/seed.ts` | Idempotent seed script mirroring the frontend `src/demo.ts` fixtures (6 agents, default policy, 240 events) |
+| `src/config/` | Environment validation (`env.ts`), Prisma singleton & DB check (`database.ts`), Pino logger (`logger.ts`) |
+| `src/validators/` | Zod schemas for params, query filters, pagination, and request bodies |
+| `src/repositories/` | Prisma queries and transactions per domain |
+| `src/services/` | Business logic, severity/threshold evaluation, dashboard analytics aggregation |
+| `src/controllers/` | HTTP request/response handlers |
+| `src/routes/` | Express routers mounted under `/api` |
+| `src/middleware/` | Zod validation (`validation.middleware.ts`), 404 handler, centralized error handler |
+| `src/types/` | Shared TypeScript API and pagination types |
+| `src/utils/` | `sendSuccess`, `sendPaginated`, `sendError`, and pagination helpers |
 | `tests/` | Automated backend tests (`node:test` via `tsx`) |
-
-### Planned Future Modules (Not Yet Implemented)
-
-- `src/services/gateway.service.ts` — tool-call orchestration
-- `src/mcp/` — MCP client and server implementations
-- `src/services/detection.service.ts` — Python detection API integration
-- `src/services/policy.service.ts` — policy evaluation integration
-- `src/services/audit.service.ts` — security event persistence
-- `src/services/approval.service.ts` — human approval workflows
 
 ---
 
 ## Prerequisites
 
-- **Node.js** 24+ (and npm)
-- **PostgreSQL** 14+ (optional for running `/api/health`, required for `/api/health/db` to report `connected` and for migrations)
+- **Node.js** 24 LTS (and npm)
+- **Docker Desktop** (for running PostgreSQL 17 via `docker compose`) or a local PostgreSQL 14+ instance
 
 ---
 
-## Installation
+## Installation & Environment Setup
 
 ```bash
 cd backend
 npm install
-```
-
-> On Windows PowerShell, if script execution is restricted, use `npm.cmd` instead of `npm`.
-
----
-
-## Environment Configuration
-
-Copy the example file and fill in your local values:
-
-```bash
 cp .env.example .env
 ```
 
-Variables:
+`backend/.env.example` defaults match the root `docker-compose.yml` PostgreSQL service:
 
-| Variable | Description | Default |
-| --- | --- | --- |
-| `NODE_ENV` | `development`, `test`, or `production` | `development` |
-| `PORT` | HTTP port for the backend server | `5000` |
-| `DATABASE_URL` | PostgreSQL connection string (`postgresql://USER:PASSWORD@localhost:5432/agenttrap`) | Optional at startup (required for DB checks & migrations) |
-| `FRONTEND_URL` | Allowed CORS origin for the React frontend | `http://localhost:5173` |
-| `LOG_LEVEL` | Pino log level (`fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`) | `info` |
+```env
+NODE_ENV=development
+PORT=5000
+DATABASE_URL=postgresql://agenttrap:agenttrap_dev@localhost:5432/agenttrap?schema=public
+FRONTEND_URL=http://localhost:5173
+LOG_LEVEL=info
+```
 
 Never commit a real `.env` file or hardcode credentials.
 
 ---
 
-## PostgreSQL & Prisma Commands
+## PostgreSQL (Docker) & Prisma Workflow
 
-Generate the Prisma client:
+Start PostgreSQL from the repository root:
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+Generate the Prisma Client, apply migrations, and seed sample data from `backend/`:
 
 ```bash
 npm run db:generate
+npm run db:migrate -- --name init
+npm run db:seed
 ```
 
-Run development migrations (once models are added and PostgreSQL is running):
+Other useful commands:
 
 ```bash
-npm run db:migrate
+npm run db:studio   # Open Prisma Studio
+docker compose stop # Stop PostgreSQL without deleting data
 ```
 
-Open Prisma Studio:
-
-```bash
-npm run db:studio
-```
+> Do not run `docker compose down -v` casually, as `-v` deletes the `agenttrap_postgres_data` volume.
 
 ---
 
-## Running the Backend
-
-Development server (auto-restart via `tsx watch`):
+## Running & Testing the Backend
 
 ```bash
-npm run dev
-```
-
-Type-check and build for production:
-
-```bash
-npm run typecheck
-npm run build
-```
-
-Run the compiled production server:
-
-```bash
-npm start
-```
-
-Run backend tests:
-
-```bash
-npm test
+npm run dev        # Development server with auto-restart (http://localhost:5000)
+npm run typecheck  # TypeScript validation
+npm run build      # Compile to dist/
+npm start          # Run compiled production server
+npm test           # Run automated tests
 ```
 
 Expected local backend URL: **`http://localhost:5000`**
 
 ---
 
-## Testing the Health Endpoints
+## Phase 2 REST API Endpoints
 
-### Service health
+All endpoints return `{ success, message, data?, meta?, error? }`. Paginated endpoints support `page`, `limit` (max 100), and `sortOrder` (`asc` | `desc`).
 
-```bash
-curl http://localhost:5000/api/health
-```
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/api/health` | Service health check |
+| `GET` | `/api/health/db` | PostgreSQL connectivity check (`200` or `503`) |
+| `GET` | `/api/agents` | List agents (paginated, filter by `status`, `search`) |
+| `GET` | `/api/agents/:id` | Get agent details, recent sessions, and recent events |
+| `POST` | `/api/agents` | Create an agent |
+| `PATCH` | `/api/agents/:id` | Update an agent |
+| `DELETE` | `/api/agents/:id` | Delete an agent |
+| `GET` | `/api/agents/:id/sessions` | List recent sessions for an agent |
+| `POST` | `/api/agents/:id/sessions` | Open a new agent session |
+| `POST` | `/api/agents/:id/sessions/:sessionId/close` | Close an active agent session |
+| `GET` | `/api/events` | List security events (filter by `agentId`, `severity`, `decision`, `toolName`, `minRisk`, `hours`, `search`) |
+| `GET` | `/api/events/threats` | List threat events (`minRisk` defaults to `50`) |
+| `GET` | `/api/threats` | Alias for `/api/events/threats` |
+| `GET` | `/api/events/:id` | Get full event details (tool call, threat analysis, approval, audit logs) |
+| `POST` | `/api/events` | Record a security event with tool call, threat analysis, policy evaluation, and audit log |
+| `GET` | `/api/tool-calls` | List intercepted tool calls (filter by `agentId`, `toolName`, `status`) |
+| `GET` | `/api/approvals` | List approval requests (filter by `status`, `agentId`) |
+| `GET` | `/api/approvals/:id` | Get approval request details |
+| `POST` | `/api/approvals/:id/decision` | Submit `APPROVED` or `DENIED` with `reviewerNote` and `reviewedBy` (transactional with audit log) |
+| `GET` | `/api/policies` | List policies (filter by `isActive`) |
+| `GET` | `/api/policies/:id` | Get policy details |
+| `POST` | `/api/policies` | Create a policy (`reviewThreshold < blockThreshold`) |
+| `PATCH` | `/api/policies/:id` | Update a policy |
+| `DELETE` | `/api/policies/:id` | Delete a policy |
+| `GET` | `/api/audit-logs` | List audit logs (filter by `agentId`, `eventId`, `decision`, `action`, `search`) |
+| `GET` | `/api/analytics/dashboard` | Dashboard KPIs, 24-bucket `severityTimeline`, and `recentActivity` (`?hours=24`) |
+| `GET` | `/api/gateway/tools` | Discover downstream MCP tools from `mock-mcp-server` (HTTP via `MOCK_MCP_URL` or local stdio) |
+| `POST` | `/api/gateway/intercept` | Intercept a tool call, call `evaluatePolicy()` before execution, block `BLOCK`, hold `APPROVAL_REQUIRED` with request-bound single-use approval, or allow `ALLOW` (invoking downstream MCP tool when available) |
+| `POST` | `/api/gateway/approvals/:id/execute` | Revalidate an approved request (expiry, single-use, SHA-256 request binding, and policy re-check) before execution |
 
-Example response (`200 OK`):
+---
 
-```json
-{
-  "success": true,
-  "message": "AgentTrap backend is running",
-  "data": {
-    "service": "agenttrap-backend",
-    "status": "healthy",
-    "environment": "development",
-    "uptimeSeconds": 12,
-    "timestamp": "2026-12-22T12:00:00.000Z"
-  }
-}
-```
+## Policy Engine & Detection Fallback
 
-### Database health
-
-```bash
-curl http://localhost:5000/api/health/db
-```
-
-Returns `200 OK` with `"database": "connected"` when PostgreSQL is reachable, or `503 Service Unavailable` with `"database": "not_configured"` / `"unreachable"` when it is not. Credentials and internal database errors are never exposed in responses.
-
+- **Wiring `policy/`:** [policy-engine.service.ts](src/services/policy-engine.service.ts) exposes `evaluatePolicy()` and `registerPolicyEvaluator()` so Member 4's `policy/` package can be wired in directly without changing gateway or controller code.
+- **Detection Unavailable Behavior:** Controlled by `DETECTION_UNAVAILABLE_DECISION` in `.env` (defaults to **`BLOCK`** — fail-closed). Set to `APPROVAL_REQUIRED` if you want unavailable detection to route to human review instead.
+- **Approval Binding & Single-Use:** Approvals store a canonical SHA-256 `requestHash`, `expiresAt` (`APPROVAL_TTL_MINUTES`, default `15`), `usedAt`, and `executionCount` so approved requests cannot be modified, expired, or replayed.

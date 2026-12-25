@@ -1,16 +1,8 @@
-// AgentTrap Prisma Schema (Phase 1 Foundation)
+// AgentTrap Prisma Schema — Phase 2 (Database Design & Gateway Foundation)
 //
-// This schema configures the PostgreSQL datasource and Prisma Client generator
-// so the backend can verify database connectivity and evolve incrementally.
-//
-// Upcoming domain models (to be added in subsequent phases):
-// - Agent
-// - SecurityEvent
-// - ToolCall
-// - ThreatDetection
-// - Policy
-// - ApprovalRequest
-// - AuditLog
+// Core entities supporting the React security console, Policy Engine,
+// Gateway interception, single-use request-bound Approvals, and Audit Logging.
+// All timestamps are stored in UTC.
 
 generator client {
   provider = "prisma-client-js"
@@ -21,3 +13,241 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum AgentStatus {
+  ACTIVE
+  PAUSED
+  DISABLED
+}
+
+enum SessionStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum ToolCallStatus {
+  PENDING
+  EXECUTED
+  BLOCKED
+  FAILED
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum PolicyDecision {
+  ALLOWED
+  BLOCKED
+  REVIEW
+  APPROVED
+  DENIED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  DENIED
+  EXPIRED
+}
+
+model Agent {
+  id               String      @id @default(cuid())
+  name             String      @unique
+  slug             String      @unique
+  description      String      @default("")
+  environment      String      @default("sandbox")
+  status           AgentStatus @default(ACTIVE)
+  allowedTools     String[]    @default([])
+  deniedTools      String[]    @default([])
+  allowedResources String[]    @default([])
+  permissions      Json?
+  lastSeenAt       DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  sessions  AgentSession[]
+  toolCalls ToolCall[]
+  events    SecurityEvent[]
+  approvals Approval[]
+  policies  Policy[]
+  auditLogs AuditLog[]
+
+  @@index([status])
+  @@index([lastSeenAt])
+}
+
+model AgentSession {
+  id        String        @id @default(cuid())
+  agentId   String
+  status    SessionStatus @default(ACTIVE)
+  metadata  Json?
+  startedAt DateTime      @default(now())
+  endedAt   DateTime?
+
+  agent     Agent           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  toolCalls ToolCall[]
+  events    SecurityEvent[]
+
+  @@index([agentId, status])
+  @@index([startedAt])
+}
+
+model ToolCall {
+  id              String         @id @default(cuid())
+  requestId       String         @unique @default(cuid())
+  requestHash     String?
+  agentId         String
+  sessionId       String?
+  toolName        String
+  arguments       Json           @default("{}")
+  resource        String?
+  status          ToolCallStatus @default(PENDING)
+  executionResult Json?
+  durationMs      Int?
+  createdAt       DateTime       @default(now())
+
+  agent          Agent           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  session        AgentSession?   @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  threatAnalysis ThreatAnalysis?
+  event          SecurityEvent?
+
+  @@index([agentId, createdAt])
+  @@index([toolName])
+  @@index([status])
+  @@index([requestHash])
+}
+
+model ThreatAnalysis {
+  id           String   @id @default(cuid())
+  toolCallId   String   @unique
+  isMalicious  Boolean  @default(false)
+  threatType   String
+  riskScore    Int
+  severity     Severity
+  explanation  String
+  detectedData Json?
+  source       String   @default("detector")
+  analyzedAt   DateTime @default(now())
+
+  toolCall ToolCall @relation(fields: [toolCallId], references: [id], onDelete: Cascade)
+
+  @@index([severity, riskScore])
+  @@index([isMalicious])
+  @@index([analyzedAt])
+}
+
+model Policy {
+  id              String   @id @default(cuid())
+  name            String   @unique
+  category        String   @default("risk_threshold")
+  description     String   @default("")
+  reviewThreshold Int      @default(60)
+  blockThreshold  Int      @default(80)
+  agentId         String?
+  toolName        String?
+  isActive        Boolean  @default(true)
+  rules           Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  agent  Agent?          @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  events SecurityEvent[]
+
+  @@index([isActive])
+  @@index([agentId, toolName])
+}
+
+model SecurityEvent {
+  id              String         @id @default(cuid())
+  eventNumber     Int            @unique @default(autoincrement())
+  agentId         String
+  sessionId       String?
+  toolCallId      String?        @unique
+  policyId        String?
+  policyCategory  String?
+  matchedRule     String?
+  eventType       String
+  toolName        String
+  summary         String
+  severity        Severity
+  riskScore       Int
+  decision        PolicyDecision
+  reviewThreshold Int            @default(60)
+  reviewerNote    String         @default("")
+  occurredAt      DateTime       @default(now())
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  agent     Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  session   AgentSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  toolCall  ToolCall?     @relation(fields: [toolCallId], references: [id], onDelete: SetNull)
+  policy    Policy?       @relation(fields: [policyId], references: [id], onDelete: SetNull)
+  approval  Approval?
+  auditLogs AuditLog[]
+
+  @@index([agentId, occurredAt])
+  @@index([severity, riskScore])
+  @@index([decision])
+  @@index([occurredAt])
+  @@index([toolName])
+}
+
+model Approval {
+  id             String         @id @default(cuid())
+  eventId        String         @unique
+  agentId        String
+  toolName       String
+  toolArguments  Json           @default("{}")
+  resource       String?
+  requestHash    String
+  policyId       String?
+  policyCategory String?
+  matchedRule    String?
+  reason         String
+  status         ApprovalStatus @default(PENDING)
+  reviewerNote   String         @default("")
+  reviewedBy     String?
+  reviewedAt     DateTime?
+  expiresAt      DateTime
+  usedAt         DateTime?
+  executionCount Int            @default(0)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  event SecurityEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  agent Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([agentId])
+  @@index([requestHash])
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id             String         @id @default(cuid())
+  eventId        String?
+  agentId        String?
+  action         String
+  actor          String         @default("system")
+  decision       PolicyDecision
+  reason         String         @default("")
+  policyId       String?
+  policyCategory String?
+  matchedRule    String?
+  evaluatedAt    DateTime       @default(now())
+  riskScore      Int?
+  details        Json?
+  createdAt      DateTime       @default(now())
+
+  event SecurityEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  agent Agent?         @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
+  @@index([agentId, createdAt])
+  @@index([decision])
+  @@index([policyId])
+  @@index([createdAt])
+}

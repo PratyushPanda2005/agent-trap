@@ -2,10 +2,23 @@ export interface ApiResponse<T = unknown> {
   success: boolean;
   message: string;
   data?: T;
+  meta?: PaginationMeta;
   error?: {
     code: string;
     details?: unknown;
   };
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  meta: PaginationMeta;
 }
 
 export interface ServiceHealth {
@@ -23,4 +36,3 @@ export interface DatabaseHealth {
   latencyMs?: number;
   timestamp: string;
 }
-
