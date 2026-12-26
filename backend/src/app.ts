@@ -4,6 +4,7 @@ import helmet from "helmet";
 import pinoHttp from "pino-http";
 import { env } from "./config/env";
 import { logger } from "./config/logger";
+import { apiKeyAuthMiddleware } from "./middleware/auth.middleware";
 import { errorMiddleware } from "./middleware/error.middleware";
 import { notFoundMiddleware } from "./middleware/not-found.middleware";
 import apiRouter from "./routes";
@@ -29,7 +30,7 @@ export function createApp() {
     }),
   );
 
-  app.use("/api", apiRouter);
+  app.use("/api", apiKeyAuthMiddleware, apiRouter);
   app.use("/mcp", mcpRouter);
 
   app.use(notFoundMiddleware);

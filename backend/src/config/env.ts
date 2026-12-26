@@ -29,7 +29,10 @@ const envSchema = z.object({
     .default("BLOCK"),
   APPROVAL_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
   MOCK_MCP_URL: z.string().url().optional(),
+  MCP_TOOL_TIMEOUT_MS: z.coerce.number().int().min(100).max(60000).default(5000),
+  ALLOWED_EGRESS_DOMAINS: z.string().default("agenttrap.local"),
   DEFAULT_AGENT_SLUG: z.string().trim().min(1).default("research-agent"),
+  API_KEY: z.string().min(8).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -61,18 +61,44 @@ export async function callDownstreamTool(
 ) {
   const start = Date.now();
   return withDownstreamClient(async (client) => {
-    const result = await client.callTool({
-      name: toolName,
-      arguments: args,
-    });
-    return {
-      executed: !result.isError,
-      mode: env.MOCK_MCP_URL ? "mcp-http" : "mcp-stdio",
-      toolName,
-      durationMs: Date.now() - start,
-      isError: Boolean(result.isError),
-      content: result.content,
-    };
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const result = await Promise.race([
+        client.callTool({
+          name: toolName,
+          arguments: args,
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(
+              new AppError(
+                `Downstream MCP tool "${toolName}" timed out after ${env.MCP_TOOL_TIMEOUT_MS}ms`,
+                504,
+                "MCP_TOOL_TIMEOUT",
+              ),
+            );
+          }, env.MCP_TOOL_TIMEOUT_MS);
+        }),
+      ]);
+
+      return {
+        executed: !result.isError,
+        mode: env.MOCK_MCP_URL ? "mcp-http" : "mcp-stdio",
+        toolName,
+        durationMs: Date.now() - start,
+        isError: Boolean(result.isError),
+        content: result.content,
+      };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(
+        `Downstream MCP tool "${toolName}" execution failed`,
+        502,
+        "MCP_TOOL_EXECUTION_FAILED",
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   });
 }
 

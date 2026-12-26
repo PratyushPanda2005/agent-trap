@@ -3,12 +3,16 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createGatewayMcpServer } from "../src/mcp/gateway-mcp-server";
+import { env } from "../src/config/env";
 import { analyzeToolCall } from "../src/services/detection.service";
 import { callDownstreamTool } from "../src/services/mcp-client.service";
 import { evaluatePolicy } from "../src/services/policy-engine.service";
 import { computeRequestHash } from "../src/utils/request-hash";
 
 test("analyzeToolCall mock mode classifies prompt injection, sensitive data, high-risk, and normal calls", async () => {
+  const prevMode = env.DETECTION_MODE;
+  env.DETECTION_MODE = "mock";
+  try {
   const injection = await analyzeToolCall({
     request_id: "req-1",
     agent_id: "research-agent",
@@ -62,9 +66,14 @@ test("analyzeToolCall mock mode classifies prompt injection, sensitive data, hig
   });
   assert.equal(normal.isMalicious, false);
   assert.equal(normal.riskScore, 12);
+  } finally {
+    env.DETECTION_MODE = prevMode;
+  }
 });
 
 test("Agent-facing MCP Gateway discovers permitted tools and enforces ALLOW, BLOCK, and APPROVAL_REQUIRED", async () => {
+  const prevMode = env.DETECTION_MODE;
+  env.DETECTION_MODE = "mock";
   const interceptedCalls: string[] = [];
 
   const gatewayServer = await createGatewayMcpServer({
@@ -205,6 +214,7 @@ test("Agent-facing MCP Gateway discovers permitted tools and enforces ALLOW, BLO
       "send_email",
     ]);
   } finally {
+    env.DETECTION_MODE = prevMode;
     await client.close();
     await gatewayServer.close();
   }
