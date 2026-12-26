@@ -173,3 +173,25 @@ All endpoints return `{ success, message, data?, meta?, error? }`. Paginated end
 - **Wiring `policy/`:** [policy-engine.service.ts](src/services/policy-engine.service.ts) exposes `evaluatePolicy()` and `registerPolicyEvaluator()` so Member 4's `policy/` package can be wired in directly without changing gateway or controller code.
 - **Detection Unavailable Behavior:** Controlled by `DETECTION_UNAVAILABLE_DECISION` in `.env` (defaults to **`BLOCK`** — fail-closed). Set to `APPROVAL_REQUIRED` if you want unavailable detection to route to human review instead.
 - **Approval Binding & Single-Use:** Approvals store a canonical SHA-256 `requestHash`, `expiresAt` (`APPROVAL_TTL_MINUTES`, default `15`), `usedAt`, and `executionCount` so approved requests cannot be modified, expired, or replayed.
+
+---
+
+## Phase 4 — Agent-Facing MCP Gateway
+
+AgentTrap exposes an agent-facing MCP server that intercepts `tools/call` requests before forwarding permitted calls to `mock-mcp-server`:
+
+- **Streamable HTTP MCP Endpoint:** `POST http://localhost:5000/mcp` (accepts optional `x-agent-id` and `x-session-id` headers; defaults to `DEFAULT_AGENT_SLUG=research-agent`).
+- **Stdio MCP Gateway:**
+  ```bash
+  cd backend
+  npm run mcp:gateway
+  ```
+- **Detection Mode (`DETECTION_MODE`):** `mock` (default for Phase 4), `live` (calls `${DETECTION_SERVICE_URL}/analyze` in Phase 5), or `unavailable` (tests fail-closed `BLOCK`).
+
+---
+
+## Phase 7 — Tool Execution, Output Inspection & Provenance
+
+- **Output Inspection** (`src/services/output-inspection.service.ts`): Inspects downstream tool outputs (`post_execution` stage) for simulated/real secrets, PII, and indirect prompt injection, redacting/blocking unsafe responses and logging `OUTPUT_INSPECTION_FLAGGED`.
+- **Data Provenance & Exfiltration Prevention** (`src/services/provenance.service.ts`): Tracks per-session/per-agent taint when sensitive data or untrusted content is accessed, blocking subsequent external egress (domains outside `ALLOWED_EGRESS_DOMAINS`) via tools such as `send_email`.
+- **Execution Timeouts & Failure Recording** (`src/services/mcp-client.service.ts`): Enforces `MCP_TOOL_TIMEOUT_MS` (default `5000ms`) and persists `ToolCall.status = FAILED` on downstream timeout/error.

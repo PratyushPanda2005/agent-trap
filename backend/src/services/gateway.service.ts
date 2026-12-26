@@ -1,19 +1,29 @@
 import type { PolicyDecision, Prisma, ToolCallStatus } from "@prisma/client";
+import { randomUUID } from "node:crypto";
 import { prisma } from "../config/database";
 import { env } from "../config/env";
 import { AppError } from "../middleware/error.middleware";
 import * as policiesRepo from "../repositories/policies.repository";
 import { computeRequestHash } from "../utils/request-hash";
+import { analyzeToolCall } from "./detection.service";
 import { deriveSeverity } from "./events.service";
 import {
   callDownstreamTool,
   isDownstreamMcpAvailable,
 } from "./mcp-client.service";
 import {
+  inspectToolOutput,
+  type OutputInspectionResult,
+} from "./output-inspection.service";
+import {
   evaluatePolicy,
   type DetectionContext,
   type GatewayDecision,
 } from "./policy-engine.service";
+import {
+  checkDataFlowRestriction,
+  recordProvenance,
+} from "./provenance.service";
 
 const MOCK_MCP_TOOLS = new Set([
   "read_email",
@@ -60,15 +70,44 @@ export async function interceptToolCall(input: {
   untrustedContent?: string;
   detection?: DetectionContext;
 }) {
-  const agent = await prisma.agent.findUnique({
-    where: { id: input.agentId },
+  const agent = await prisma.agent.findFirst({
+    where: {
+      OR: [{ id: input.agentId }, { slug: input.agentId }],
+    },
   });
   if (!agent) {
     throw new AppError("Agent not found", 404, "NOT_FOUND");
   }
 
+  const requestId = randomUUID();
   const activePolicy = await policiesRepo.findActiveDefaultPolicy();
-  const detection: DetectionContext = input.detection ?? { available: false };
+  const dataFlowCheck = checkDataFlowRestriction({
+    agentId: agent.id,
+    sessionId: input.sessionId,
+    toolName: input.toolName,
+    arguments: input.arguments,
+    resource: input.resource,
+  });
+
+  const detection: DetectionContext = dataFlowCheck.violated
+    ? {
+        available: true,
+        isMalicious: true,
+        threatType: dataFlowCheck.threatType,
+        riskScore: dataFlowCheck.riskScore,
+        explanation: dataFlowCheck.reason,
+      }
+    : (input.detection ??
+      (await analyzeToolCall({
+        request_id: requestId,
+        agent_id: agent.slug,
+        session_id: input.sessionId ?? null,
+        stage: "pre_execution",
+        tool_name: input.toolName,
+        arguments: input.arguments,
+        resource: input.resource ?? null,
+        untrusted_content: input.untrustedContent ?? null,
+      })));
 
   const evaluation = await evaluatePolicy({
     agent: {
@@ -108,25 +147,84 @@ export async function interceptToolCall(input: {
     Date.now() + env.APPROVAL_TTL_MINUTES * 60 * 1000,
   );
 
-  const executionPayload =
-    evaluation.decision === "ALLOW"
-      ? await executeDownstreamOrStub(
-          input.toolName,
-          input.arguments,
-          "gateway-stub",
-        )
-      : undefined;
+  let executionPayload:
+    | {
+        executed: boolean;
+        mode: string;
+        toolName: string;
+        durationMs: number;
+        isError?: boolean;
+        content?: unknown;
+        sanitized?: boolean;
+      }
+    | undefined;
+  let outputInspection: OutputInspectionResult | undefined;
+  let executionError: unknown;
 
-  return prisma.$transaction(async (tx) => {
+  if (evaluation.decision === "ALLOW") {
+    try {
+      executionPayload = await executeDownstreamOrStub(
+        input.toolName,
+        input.arguments,
+        "gateway-stub",
+      );
+
+      outputInspection = await inspectToolOutput({
+        requestId,
+        agentId: agent.id,
+        sessionId: input.sessionId,
+        toolName: input.toolName,
+        arguments: input.arguments,
+        output: executionPayload,
+      });
+
+      recordProvenance({
+        agentId: agent.id,
+        sessionId: input.sessionId,
+        sourceTool: input.toolName,
+        resource: input.resource,
+        containsSensitiveData: outputInspection.containsSensitiveData,
+        containsPromptInjection: outputInspection.containsPromptInjection,
+        findings: outputInspection.findings,
+      });
+
+      if (outputInspection.blocked) {
+        executionPayload = {
+          executed: false,
+          mode: executionPayload.mode,
+          toolName: input.toolName,
+          durationMs: executionPayload.durationMs,
+          sanitized: true,
+          content: [
+            {
+              type: "text",
+              text: outputInspection.containsPromptInjection
+                ? `[BLOCKED BY OUTPUT INSPECTION] ${outputInspection.reason}`
+                : outputInspection.redactedText,
+            },
+          ],
+        };
+      }
+    } catch (err) {
+      executionError = err;
+    }
+  }
+
+  const finalToolCallStatus: ToolCallStatus = executionError
+    ? "FAILED"
+    : toolCallStatus;
+
+  const persisted = await prisma.$transaction(async (tx) => {
     const toolCall = await tx.toolCall.create({
       data: {
+        requestId,
         agentId: agent.id,
         sessionId: input.sessionId,
         toolName: input.toolName,
         arguments: input.arguments as Prisma.InputJsonValue,
         resource: input.resource,
         requestHash,
-        status: toolCallStatus,
+        status: finalToolCallStatus,
         durationMs: executionPayload?.durationMs,
         executionResult: executionPayload
           ? (executionPayload as unknown as Prisma.InputJsonValue)
@@ -210,6 +308,30 @@ export async function interceptToolCall(input: {
       },
     });
 
+    if (outputInspection && !outputInspection.clean) {
+      await tx.auditLog.create({
+        data: {
+          eventId: event.id,
+          agentId: agent.id,
+          action: "OUTPUT_INSPECTION_FLAGGED",
+          actor: "output-inspector",
+          decision: outputInspection.blocked ? "BLOCKED" : mappedDecision,
+          reason: outputInspection.reason,
+          policyId: evaluation.policyId,
+          policyCategory: "output_inspection",
+          matchedRule: outputInspection.threatType,
+          evaluatedAt: new Date(),
+          riskScore: outputInspection.riskScore,
+          details: {
+            requestId,
+            findingsCount: outputInspection.findings.length,
+            containsSensitiveData: outputInspection.containsSensitiveData,
+            containsPromptInjection: outputInspection.containsPromptInjection,
+          },
+        },
+      });
+    }
+
     await tx.agent.update({
       where: { id: agent.id },
       data: { lastSeenAt: event.occurredAt },
@@ -224,11 +346,18 @@ export async function interceptToolCall(input: {
       matchedRule: evaluation.matchedRule,
       evaluatedAt: evaluation.evaluatedAt,
       requestHash,
+      outputInspection,
       toolCall,
       event,
       approval,
     };
   });
+
+  if (executionError) {
+    throw executionError;
+  }
+
+  return persisted;
 }
 
 export async function executeApprovedToolCall(input: {
