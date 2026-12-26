@@ -1,9 +1,11 @@
 import type { PolicyDecision, Prisma, ToolCallStatus } from "@prisma/client";
+import { randomUUID } from "node:crypto";
 import { prisma } from "../config/database";
 import { env } from "../config/env";
 import { AppError } from "../middleware/error.middleware";
 import * as policiesRepo from "../repositories/policies.repository";
 import { computeRequestHash } from "../utils/request-hash";
+import { analyzeToolCall } from "./detection.service";
 import { deriveSeverity } from "./events.service";
 import {
   callDownstreamTool,
@@ -60,15 +62,29 @@ export async function interceptToolCall(input: {
   untrustedContent?: string;
   detection?: DetectionContext;
 }) {
-  const agent = await prisma.agent.findUnique({
-    where: { id: input.agentId },
+  const agent = await prisma.agent.findFirst({
+    where: {
+      OR: [{ id: input.agentId }, { slug: input.agentId }],
+    },
   });
   if (!agent) {
     throw new AppError("Agent not found", 404, "NOT_FOUND");
   }
 
+  const requestId = randomUUID();
   const activePolicy = await policiesRepo.findActiveDefaultPolicy();
-  const detection: DetectionContext = input.detection ?? { available: false };
+  const detection: DetectionContext =
+    input.detection ??
+    (await analyzeToolCall({
+      request_id: requestId,
+      agent_id: agent.slug,
+      session_id: input.sessionId ?? null,
+      stage: "pre_execution",
+      tool_name: input.toolName,
+      arguments: input.arguments,
+      resource: input.resource ?? null,
+      untrusted_content: input.untrustedContent ?? null,
+    }));
 
   const evaluation = await evaluatePolicy({
     agent: {
@@ -120,6 +136,7 @@ export async function interceptToolCall(input: {
   return prisma.$transaction(async (tx) => {
     const toolCall = await tx.toolCall.create({
       data: {
+        requestId,
         agentId: agent.id,
         sessionId: input.sessionId,
         toolName: input.toolName,

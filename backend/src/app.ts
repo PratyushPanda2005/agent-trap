@@ -7,6 +7,7 @@ import { logger } from "./config/logger";
 import { errorMiddleware } from "./middleware/error.middleware";
 import { notFoundMiddleware } from "./middleware/not-found.middleware";
 import apiRouter from "./routes";
+import mcpRouter from "./routes/mcp.routes";
 
 export function createApp() {
   const app = express();
@@ -29,6 +30,7 @@ export function createApp() {
   );
 
   app.use("/api", apiRouter);
+  app.use("/mcp", mcpRouter);
 
   app.use(notFoundMiddleware);
   app.use(errorMiddleware);
