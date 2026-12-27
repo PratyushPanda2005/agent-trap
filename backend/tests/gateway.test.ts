@@ -4,6 +4,8 @@ import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { createApp } from "../src/app";
 import { evaluatePolicy } from "../src/services/policy-engine.service";
+import { findTool } from "../src/services/tool-registry";
+import { redact } from "../src/utils/redact";
 import { computeRequestHash } from "../src/utils/request-hash";
 
 async function withServer(run: (baseUrl: string) => Promise<void>) {
@@ -21,12 +23,34 @@ async function withServer(run: (baseUrl: string) => Promise<void>) {
   }
 }
 
-const activeAgent = {
-  id: "agent-1",
-  status: "ACTIVE",
-  allowedTools: [] as string[],
-  deniedTools: [] as string[],
-  allowedResources: [] as string[],
+const analysis = {
+  available: true as const,
+  status: "ok" as const,
+  isMalicious: false,
+  threatType: "none",
+  riskScore: 10,
+  sensitiveDataDetected: false,
+  sensitiveDataTypes: [] as string[],
+  indicators: [],
+  explanation: "",
+  detectorVersion: "test",
+};
+
+const request = {
+  agent: {
+    slug: "agent-1",
+    status: "ACTIVE" as const,
+    allowedTools: ["docs.search", "payments.submit"],
+    deniedTools: ["email.send"],
+    allowedResources: ["/kb/public"],
+    permissions: { deniedResources: ["/kb/public/drafts"] },
+  },
+  sessionId: "session-1",
+  toolName: "docs.search",
+  actionType: "read" as const,
+  resource: { target: "/kb/public" },
+  detection: analysis,
+  policy: { reviewThreshold: 60, blockThreshold: 80, rules: null },
 };
 
 test("computeRequestHash is deterministic across key ordering", () => {
@@ -45,75 +69,61 @@ test("computeRequestHash is deterministic across key ordering", () => {
   assert.equal(h1, h2);
 });
 
-test("evaluatePolicy fails closed with BLOCK when detection is unavailable", async () => {
-  const result = await evaluatePolicy({
-    agent: activeAgent,
-    toolName: "docs.search",
-    arguments: { query: "policy" },
-    detection: { available: false },
-  });
-  assert.equal(result.decision, "BLOCK");
-  assert.equal(result.policyCategory, "detection_fallback");
-  assert.equal(result.matchedRule, "detection.unavailable.block");
+test("evaluatePolicy delegates to the shared policy package", () => {
+  const rule = (overrides: Partial<Parameters<typeof evaluatePolicy>[0]>) =>
+    evaluatePolicy({ ...request, ...overrides }).policyId;
+
+  assert.equal(rule({}), "POL-ALLOW-001");
+  assert.equal(rule({ detection: { available: false, status: "unavailable" } }), "POL-DET-UNAVAIL-001");
+  assert.equal(rule({ toolName: "email.send" }), "POL-TOOL-DENY-001");
+  assert.equal(rule({ toolName: "file.read" }), "POL-TOOL-ALLOW-001");
+  assert.equal(rule({ resource: { target: "/etc/passwd" } }), "POL-RES-ALLOW-001");
+  assert.equal(rule({ resource: { target: "/kb/public/drafts/a" } }), "POL-RES-DENY-001");
+  assert.equal(rule({ resource: {} }), "POL-RES-ALLOW-001");
+  assert.equal(rule({ detection: { ...analysis, riskScore: 60 } }), "POL-RISK-APR-001");
+  assert.equal(rule({ detection: { ...analysis, riskScore: 80 } }), "POL-RISK-BLOCK-001");
+  assert.equal(rule({ toolName: "payments.submit" }), "POL-APR-TOOL-001");
+  assert.equal(rule({ toolName: "payments.submit", approved: true }), "POL-ALLOW-001");
 });
 
-test("evaluatePolicy enforces agent deniedTools, allowedTools, and allowedResources", async () => {
-  const denied = await evaluatePolicy({
-    agent: { ...activeAgent, deniedTools: ["email.send"] },
-    toolName: "email.send",
-    arguments: {},
-    detection: { available: true, riskScore: 10 },
-  });
-  assert.equal(denied.decision, "BLOCK");
-  assert.equal(denied.matchedRule, "agent.deniedTools");
-
-  const notAllowed = await evaluatePolicy({
-    agent: { ...activeAgent, allowedTools: ["docs.search"] },
-    toolName: "file.read",
-    arguments: {},
-    detection: { available: true, riskScore: 10 },
-  });
-  assert.equal(notAllowed.decision, "BLOCK");
-  assert.equal(notAllowed.matchedRule, "agent.allowedTools");
-
-  const badResource = await evaluatePolicy({
-    agent: { ...activeAgent, allowedResources: ["/workspace/"] },
-    toolName: "file.read",
-    resource: "/etc/passwd",
-    arguments: {},
-    detection: { available: true, riskScore: 10 },
-  });
-  assert.equal(badResource.decision, "BLOCK");
-  assert.equal(badResource.matchedRule, "agent.allowedResources");
+test("evaluatePolicy blocks inactive agents and agents with no grants", () => {
+  const paused = evaluatePolicy({ ...request, agent: { ...request.agent, status: "PAUSED" } });
+  assert.equal(paused.policyId, "POL-AGENT-001");
+  const empty = evaluatePolicy({ ...request, agent: { ...request.agent, allowedTools: [] } });
+  assert.equal(empty.decision, "BLOCK");
 });
 
-test("evaluatePolicy returns ALLOW, APPROVAL_REQUIRED, and BLOCK by thresholds", async () => {
-  const allow = await evaluatePolicy({
-    agent: activeAgent,
-    toolName: "docs.search",
-    arguments: {},
-    detection: { available: true, riskScore: 12 },
-  });
-  assert.equal(allow.decision, "ALLOW");
-  assert.equal(allow.requiresApproval, false);
+test("resources come from the arguments that will execute", () => {
+  const target = (tool: string, args: Record<string, unknown>) =>
+    findTool(tool)?.resource(args).target;
+  assert.equal(target("file.read", { path: "/etc/passwd" }), "/etc/passwd");
+  assert.equal(target("email.send", { to: "A@Corp.example" }), "email/corp.example/a");
+  assert.equal(target("email.send", { to: "a@b@c" }), undefined);
+  assert.equal(target("web.fetch", { url: "https://a.example/x/../y?q=1" }), "https://a.example/y");
+  assert.equal(target("web.fetch", { url: "https://good.example@evil.example/" }), undefined);
+  assert.equal(target("web.fetch", { url: "file:///etc/passwd" }), undefined);
+  assert.equal(findTool("read_file")?.name, "file.read");
+  assert.equal(findTool("shell.exec"), undefined);
+});
 
-  const review = await evaluatePolicy({
-    agent: activeAgent,
-    toolName: "payments.submit",
-    arguments: {},
-    detection: { available: true, riskScore: 68 },
-  });
-  assert.equal(review.decision, "APPROVAL_REQUIRED");
-  assert.equal(review.requiresApproval, true);
-
-  const block = await evaluatePolicy({
-    agent: activeAgent,
-    toolName: "web.fetch",
-    arguments: {},
-    detection: { available: true, isMalicious: true, riskScore: 96 },
-  });
-  assert.equal(block.decision, "BLOCK");
-  assert.equal(block.requiresApproval, false);
+test("redact masks secrets by value and by key, and keeps the rest", () => {
+  const now = new Date();
+  assert.deepEqual(
+    redact({
+      body: "API_KEY=SIMULATED_API_KEY_9981 ok",
+      nested: [{ password: "hunter2" }],
+      card: "4111 1111 1111 1111",
+      amount: 1250,
+      now,
+    }),
+    {
+      body: "API_KEY=[redacted] ok",
+      nested: [{ password: "[redacted]" }],
+      card: "[redacted]",
+      amount: 1250,
+      now,
+    },
+  );
 });
 
 test("POST /api/gateway/intercept validates request payload", async () => {
@@ -133,7 +143,7 @@ test("POST /api/gateway/intercept validates request payload", async () => {
   });
 });
 
-test("GET /api/gateway/tools discovers all 5 tools from built mock-mcp-server", async () => {
+test("GET /api/gateway/tools discovers all 7 tools from built mock-mcp-server", async () => {
   await withServer(async (baseUrl) => {
     const res = await fetch(`${baseUrl}/api/gateway/tools`);
     assert.equal(res.status, 200);
@@ -145,11 +155,13 @@ test("GET /api/gateway/tools discovers all 5 tools from built mock-mcp-server", 
     assert.deepEqual(
       body.data.map((tool) => tool.name).sort(),
       [
+        "fetch_url",
         "list_files",
         "read_email",
         "read_file",
         "search_documents",
         "send_email",
+        "submit_payment",
       ],
     );
   });

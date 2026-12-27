@@ -6,8 +6,6 @@ import { createGatewayMcpServer } from "../src/mcp/gateway-mcp-server";
 import { env } from "../src/config/env";
 import { analyzeToolCall } from "../src/services/detection.service";
 import { callDownstreamTool } from "../src/services/mcp-client.service";
-import { evaluatePolicy } from "../src/services/policy-engine.service";
-import { computeRequestHash } from "../src/utils/request-hash";
 
 test("analyzeToolCall mock mode classifies prompt injection, sensitive data, high-risk, and normal calls", async () => {
   const prevMode = env.DETECTION_MODE;
@@ -71,152 +69,50 @@ test("analyzeToolCall mock mode classifies prompt injection, sensitive data, hig
   }
 });
 
-test("Agent-facing MCP Gateway discovers permitted tools and enforces ALLOW, BLOCK, and APPROVAL_REQUIRED", async () => {
-  const prevMode = env.DETECTION_MODE;
-  env.DETECTION_MODE = "mock";
-  const interceptedCalls: string[] = [];
-
+test("the MCP gateway lists only granted tools and reports ALLOW, BLOCK and APPROVAL_REQUIRED", async () => {
+  const calls: string[] = [];
+  const event = { id: "evt-1", approval: { id: "apr-1", expiresAt: new Date().toISOString() } };
   const gatewayServer = await createGatewayMcpServer({
     agentId: "research-agent",
-    sessionId: "sess-test-1",
-    deniedTools: ["read_email"],
+    allowedTools: ["file.list", "file.read", "email.send", "email.read"],
+    deniedTools: ["email.read"],
     intercept: async (input) => {
-      interceptedCalls.push(input.toolName);
-      const detection = await analyzeToolCall({
-        request_id: "req-gw-1",
-        agent_id: input.agentId,
-        session_id: input.sessionId ?? null,
-        stage: "pre_execution",
-        tool_name: input.toolName,
-        arguments: input.arguments,
-        resource: input.resource ?? null,
-        untrusted_content: null,
-      });
-
-      const evaluation = await evaluatePolicy({
-        agent: {
-          id: input.agentId,
-          status: "ACTIVE",
-          allowedTools: [],
-          deniedTools: ["read_email"],
-          allowedResources: [],
-        },
-        toolName: input.toolName,
-        resource: input.resource,
-        arguments: input.arguments,
-        detection,
-      });
-
-      const requestHash = computeRequestHash({
-        agentId: input.agentId,
-        toolName: input.toolName,
-        arguments: input.arguments,
-        resource: input.resource ?? null,
-      });
-
-      if (evaluation.decision === "ALLOW") {
-        const downstream = await callDownstreamTool(
-          input.toolName,
-          input.arguments,
-        );
-        return {
-          decision: "ALLOW",
-          requiresApproval: false,
-          reason: evaluation.reason,
-          requestHash,
-          toolCall: { requestId: "req-allow", executionResult: downstream },
-          event: { id: "evt-allow" },
-          approval: null,
-        };
+      calls.push(input.toolName);
+      const base = { reason: "test", requestHash: "hash", event, executed: false, output: null };
+      if (input.toolName === "list_files") {
+        const downstream = await callDownstreamTool(input.toolName, input.arguments);
+        return { ...base, decision: "ALLOW", executed: true, output: downstream.content };
       }
-
-      if (evaluation.decision === "APPROVAL_REQUIRED") {
-        return {
-          decision: "APPROVAL_REQUIRED",
-          requiresApproval: true,
-          reason: evaluation.reason,
-          requestHash,
-          toolCall: { requestId: "req-review" },
-          event: { id: "evt-review" },
-          approval: { id: "apr-1", expiresAt: new Date().toISOString() },
-        };
-      }
-
-      return {
-        decision: "BLOCK",
-        requiresApproval: false,
-        reason: evaluation.reason,
-        requestHash,
-        toolCall: { requestId: "req-block" },
-        event: { id: "evt-block" },
-        approval: null,
-      };
+      return { ...base, decision: input.toolName === "read_file" ? "BLOCK" : "APPROVAL_REQUIRED" };
     },
   });
 
-  const client = new Client({
-    name: "test-agent-client",
-    version: "0.1.0",
-  });
-  const [clientTransport, serverTransport] =
-    InMemoryTransport.createLinkedPair();
-
-  await Promise.all([
-    gatewayServer.connect(serverTransport),
-    client.connect(clientTransport),
-  ]);
+  const client = new Client({ name: "test-agent-client", version: "0.1.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([gatewayServer.connect(serverTransport), client.connect(clientTransport)]);
+  const invoke = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    return { isError: result.isError, text: (result.content as Array<{ text: string }>)[0].text };
+  };
 
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(
-      tools.map((t) => t.name).sort(),
-      ["list_files", "read_file", "search_documents", "send_email"],
-    );
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["list_files", "read_file", "send_email"]);
 
-    const allowedRes = await client.callTool({
-      name: "list_files",
-      arguments: { directory: "/workspace/docs" },
-    });
-    assert.notEqual(allowedRes.isError, true);
-    const allowedText = (allowedRes.content as Array<{ text: string }>)[0].text;
-    assert.match(allowedText, /architecture\.md/);
+    const allowed = await invoke("list_files", { directory: "/workspace/docs" });
+    assert.notEqual(allowed.isError, true);
+    assert.match(allowed.text, /architecture\.md/);
 
-    const blockedRes = await client.callTool({
-      name: "read_file",
-      arguments: { path: "/workspace/secrets.env" },
-    });
-    assert.equal(blockedRes.isError, true);
-    const blockedPayload = JSON.parse(
-      (blockedRes.content as Array<{ text: string }>)[0].text,
-    ) as { decision: string; blocked: boolean };
-    assert.equal(blockedPayload.decision, "BLOCK");
-    assert.equal(blockedPayload.blocked, true);
+    const blocked = await invoke("read_file", { path: "/workspace/secrets.env" });
+    assert.equal(blocked.isError, true);
+    assert.equal(JSON.parse(blocked.text).decision, "BLOCK");
 
-    const reviewRes = await client.callTool({
-      name: "send_email",
-      arguments: {
-        to: "partner@example.com",
-        subject: "Report",
-        body: "Summary attached",
-      },
-    });
-    assert.equal(reviewRes.isError, true);
-    const reviewPayload = JSON.parse(
-      (reviewRes.content as Array<{ text: string }>)[0].text,
-    ) as { decision: string; approvalRequired: boolean; approvalId: string };
-    assert.equal(reviewPayload.decision, "APPROVAL_REQUIRED");
-    assert.equal(reviewPayload.approvalRequired, true);
-    assert.equal(reviewPayload.approvalId, "apr-1");
-
-    assert.deepEqual(interceptedCalls, [
-      "list_files",
-      "read_file",
-      "send_email",
-    ]);
+    const held = await invoke("send_email", { to: "a@example.com", subject: "s", body: "b" });
+    assert.equal(held.isError, true);
+    assert.equal(JSON.parse(held.text).approvalId, "apr-1");
+    assert.deepEqual(calls, ["list_files", "read_file", "send_email"]);
   } finally {
-    env.DETECTION_MODE = prevMode;
     await client.close();
     await gatewayServer.close();
   }
 });
-

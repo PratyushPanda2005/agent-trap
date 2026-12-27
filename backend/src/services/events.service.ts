@@ -3,6 +3,7 @@ import { AppError } from "../middleware/error.middleware";
 import * as eventsRepo from "../repositories/events.repository";
 import * as policiesRepo from "../repositories/policies.repository";
 import { buildPaginatedResult } from "../utils/pagination";
+import { redact } from "../utils/redact";
 
 export function deriveSeverity(riskScore: number): Severity {
   if (riskScore >= 90) return "CRITICAL";
@@ -23,13 +24,13 @@ export function evaluateThresholds(
 
 export async function listEvents(filter: eventsRepo.EventListFilter) {
   const { items, total } = await eventsRepo.findEvents(filter);
-  return buildPaginatedResult(items, filter.page, filter.limit, total);
+  return buildPaginatedResult(redact(items), filter.page, filter.limit, total);
 }
 
 export async function listThreats(filter: eventsRepo.EventListFilter) {
   const minRisk = filter.minRisk ?? 50;
   const { items, total } = await eventsRepo.findEvents({ ...filter, minRisk });
-  return buildPaginatedResult(items, filter.page, filter.limit, total);
+  return buildPaginatedResult(redact(items), filter.page, filter.limit, total);
 }
 
 export async function getEvent(id: string) {
@@ -37,7 +38,7 @@ export async function getEvent(id: string) {
   if (!event) {
     throw new AppError("Security event not found", 404, "NOT_FOUND");
   }
-  return event;
+  return redact(event);
 }
 
 export async function createEvent(input: {
@@ -83,6 +84,6 @@ export async function createEvent(input: {
 
 export async function listToolCalls(filter: eventsRepo.ToolCallListFilter) {
   const { items, total } = await eventsRepo.findToolCalls(filter);
-  return buildPaginatedResult(items, filter.page, filter.limit, total);
+  return buildPaginatedResult(redact(items), filter.page, filter.limit, total);
 }
 

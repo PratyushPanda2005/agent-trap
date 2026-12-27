@@ -20,8 +20,8 @@ This directory is intentionally separate from the root React/Vite frontend and t
 | Phase 1 — Policy foundation and shared contract | Complete (awaiting Member 2 & 3 contract review) | Specification and contract drafted in tracked `policy/` docs |
 | Phase 2 — Independently testable evaluator | Complete (with configurable pending defaults) | Standalone TypeScript evaluator and unit tests in `policy/` |
 | Phase 3 — Mock-tool policies and scenarios | Complete (draft IDs pending Member 2) | 6 agent profiles and 12 tested scenarios in `policy/` |
-| Phase 4 — Gateway integration support | Blocked on Member 2 | Requires gateway contract |
-| Phase 5 — Detection-to-policy mapping | Blocked on Member 3 | Requires `POST /analyze` schema |
+| Phase 4 — Gateway integration support | Complete | Used by `backend/src/services/policy-engine.service.ts` |
+| Phase 5 — Detection-to-policy mapping | Complete | Schema in `detection/README.md` |
 | Phase 6 — Permission enforcement and bypass checks | Pending | Depends on Phases 2–5 |
 | Phase 7 — Data-flow restrictions | Pending | Depends on gateway & detection context |
 | Phase 8 — Approval conditions | Pending | Depends on Member 2 approval binding |

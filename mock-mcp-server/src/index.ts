@@ -32,6 +32,8 @@ async function startHttp() {
         "send_email",
         "list_files",
         "search_documents",
+        "fetch_url",
+        "submit_payment",
       ],
     });
   });

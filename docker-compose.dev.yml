@@ -1,0 +1,6 @@
+# For running the backend outside Docker: publishes the detector on this machine.
+services:
+  detection:
+    ports:
+      - "127.0.0.1:${DETECTION_PORT:-8000}:8000"
+    networks: [tools, edge]

@@ -9,6 +9,7 @@ export async function getAnalyticsSnapshot(hours: number) {
     recentEvents,
     pendingApprovals,
     totalAgents,
+    sampleEvents,
     recentActivity,
   ] = await Promise.all([
     prisma.securityEvent.findMany({
@@ -25,6 +26,12 @@ export async function getAnalyticsSnapshot(hours: number) {
     }),
     prisma.approval.count({ where: { status: "PENDING" } }),
     prisma.agent.count(),
+    prisma.securityEvent.count({
+      where: {
+        occurredAt: { gte: since },
+        toolCall: { threatAnalysis: { source: "seed-fixture" } },
+      },
+    }),
     prisma.securityEvent.findMany({
       where: { occurredAt: { gte: since } },
       take: 5,
@@ -41,6 +48,7 @@ export async function getAnalyticsSnapshot(hours: number) {
     recentEvents,
     pendingApprovals,
     totalAgents,
+    sampleEvents,
     recentActivity,
   };
 }

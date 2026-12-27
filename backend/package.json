@@ -15,7 +15,8 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:integration": "tsx --test tests/integration/*.test.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -24,6 +25,8 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
+    "@agenttrap/policy": "file:../policy",
+    "@clerk/backend": "^3.41.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@prisma/client": "^6.8.2",
     "cors": "^2.8.5",

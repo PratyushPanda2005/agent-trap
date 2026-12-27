@@ -30,10 +30,17 @@ export interface ToolCallListFilter {
   status?: ToolCallStatus;
 }
 
+/** Accepts "1250" or "#1250" as an event number. */
+export function eventNumberFrom(search: string): number | undefined {
+  const match = /^#?(\d{1,9})$/.exec(search);
+  return match ? Number(match[1]) : undefined;
+}
+
 function buildEventWhere(filter: EventListFilter): Prisma.SecurityEventWhereInput {
   const since = filter.hours
     ? new Date(Date.now() - filter.hours * 3600000)
     : undefined;
+  const number = filter.search ? eventNumberFrom(filter.search) : undefined;
 
   return {
     ...(filter.agentId ? { agentId: filter.agentId } : {}),
@@ -49,6 +56,7 @@ function buildEventWhere(filter: EventListFilter): Prisma.SecurityEventWhereInpu
             { toolName: { contains: filter.search, mode: "insensitive" } },
             { summary: { contains: filter.search, mode: "insensitive" } },
             { agent: { name: { contains: filter.search, mode: "insensitive" } } },
+            ...(number !== undefined ? [{ eventNumber: number }] : []),
           ],
         }
       : {}),
@@ -74,6 +82,8 @@ export async function findEvents(filter: EventListFilter) {
             reviewerNote: true,
             reviewedBy: true,
             reviewedAt: true,
+            expiresAt: true,
+            usedAt: true,
           },
         },
         toolCall: {

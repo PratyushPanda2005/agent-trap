@@ -2,7 +2,7 @@
 
 Modular Node.js + TypeScript backend for **AgentTrap**, a runtime security gateway for autonomous AI agents.
 
-The existing React/Vite frontend at the repository root remains untouched. All backend code lives inside `backend/`.
+All backend code lives inside `backend/`. It depends on the built [`policy/`](../policy) package, so build that first (`npm run setup` at the root does it).
 
 ---
 
@@ -45,7 +45,7 @@ Middleware (not-found, error)    → Centralized 404, Zod, Prisma & error handli
 | --- | --- |
 | `../docker-compose.yml` | Root Docker Compose definition for PostgreSQL 17 with persistent volume |
 | `prisma/schema.prisma` | PostgreSQL schema (`Agent`, `AgentSession`, `ToolCall`, `ThreatAnalysis`, `Policy`, `SecurityEvent`, `Approval`, `AuditLog`) |
-| `prisma/seed.ts` | Idempotent seed script mirroring the frontend `src/demo.ts` fixtures (6 agents, default policy, 240 events) |
+| `prisma/seed.ts` | Idempotent seed script mirroring the frontend `src/demo.ts` fixtures (6 agents and the default policy; add `-- --samples` for 240 made-up events) |
 | `src/config/` | Environment validation (`env.ts`), Prisma singleton & DB check (`database.ts`), Pino logger (`logger.ts`) |
 | `src/validators/` | Zod schemas for params, query filters, pagination, and request bodies |
 | `src/repositories/` | Prisma queries and transactions per domain |
@@ -78,10 +78,11 @@ cp .env.example .env
 
 ```env
 NODE_ENV=development
-PORT=5000
+PORT=5050
 DATABASE_URL=postgresql://agenttrap:agenttrap_dev@localhost:5432/agenttrap?schema=public
 FRONTEND_URL=http://localhost:5173
 LOG_LEVEL=info
+DETECTION_SERVICE_URL=http://localhost:8000
 ```
 
 Never commit a real `.env` file or hardcode credentials.
@@ -97,7 +98,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Generate the Prisma Client, apply migrations, and seed sample data from `backend/`:
+Generate the Prisma Client, apply migrations, and seed the demo agents from `backend/`:
 
 ```bash
 npm run db:generate
@@ -119,14 +120,14 @@ docker compose stop # Stop PostgreSQL without deleting data
 ## Running & Testing the Backend
 
 ```bash
-npm run dev        # Development server with auto-restart (http://localhost:5000)
+npm run dev        # Development server with auto-restart (http://localhost:5050)
 npm run typecheck  # TypeScript validation
 npm run build      # Compile to dist/
 npm start          # Run compiled production server
 npm test           # Run automated tests
 ```
 
-Expected local backend URL: **`http://localhost:5000`**
+Expected local backend URL: **`http://localhost:5050`**
 
 ---
 
@@ -163,35 +164,42 @@ All endpoints return `{ success, message, data?, meta?, error? }`. Paginated end
 | `GET` | `/api/audit-logs` | List audit logs (filter by `agentId`, `eventId`, `decision`, `action`, `search`) |
 | `GET` | `/api/analytics/dashboard` | Dashboard KPIs, 24-bucket `severityTimeline`, and `recentActivity` (`?hours=24`) |
 | `GET` | `/api/gateway/tools` | Discover downstream MCP tools from `mock-mcp-server` (HTTP via `MOCK_MCP_URL` or local stdio) |
+| `GET` | `/api/health/integrations` | Status of the database, detector and tool server |
+| `GET` | `/api/simulator/scenarios` | List attack and normal scenarios |
+| `POST` | `/api/simulator/run` | Run one scenario through the real gateway (`scenarioId`) |
+| `POST` | `/api/simulator/run-all` | Run every scenario and return measured results |
 | `POST` | `/api/gateway/intercept` | Intercept a tool call, call `evaluatePolicy()` before execution, block `BLOCK`, hold `APPROVAL_REQUIRED` with request-bound single-use approval, or allow `ALLOW` (invoking downstream MCP tool when available) |
 | `POST` | `/api/gateway/approvals/:id/execute` | Revalidate an approved request (expiry, single-use, SHA-256 request binding, and policy re-check) before execution |
 
 ---
 
-## Policy Engine & Detection Fallback
+## How the Gateway Decides
 
-- **Wiring `policy/`:** [policy-engine.service.ts](src/services/policy-engine.service.ts) exposes `evaluatePolicy()` and `registerPolicyEvaluator()` so Member 4's `policy/` package can be wired in directly without changing gateway or controller code.
-- **Detection Unavailable Behavior:** Controlled by `DETECTION_UNAVAILABLE_DECISION` in `.env` (defaults to **`BLOCK`** — fail-closed). Set to `APPROVAL_REQUIRED` if you want unavailable detection to route to human review instead.
-- **Approval Binding & Single-Use:** Approvals store a canonical SHA-256 `requestHash`, `expiresAt` (`APPROVAL_TTL_MINUTES`, default `15`), `usedAt`, and `executionCount` so approved requests cannot be modified, expired, or replayed.
-
----
-
-## Phase 4 — Agent-Facing MCP Gateway
-
-AgentTrap exposes an agent-facing MCP server that intercepts `tools/call` requests before forwarding permitted calls to `mock-mcp-server`:
-
-- **Streamable HTTP MCP Endpoint:** `POST http://localhost:5000/mcp` (accepts optional `x-agent-id` and `x-session-id` headers; defaults to `DEFAULT_AGENT_SLUG=research-agent`).
-- **Stdio MCP Gateway:**
-  ```bash
-  cd backend
-  npm run mcp:gateway
-  ```
-- **Detection Mode (`DETECTION_MODE`):** `mock` (default for Phase 4), `live` (calls `${DETECTION_SERVICE_URL}/analyze` in Phase 5), or `unavailable` (tests fail-closed `BLOCK`).
+- **Policy:** [policy-engine.service.ts](src/services/policy-engine.service.ts) maps gateway records onto the shared `policy/` package. Empty permission lists deny.
+- **Tools and resources:** [tool-registry.ts](src/services/tool-registry.ts) derives the protected resource from the arguments that will run. Callers cannot send a resource or a risk score.
+- **Detection:** [detection.service.ts](src/services/detection.service.ts) calls `POST /analyze` on `DETECTION_SERVICE_URL` for the request. If it fails, or the payload is too large to analyze fully, `DETECTION_UNAVAILABLE_DECISION` applies (default `BLOCK`). A match from the language model alone asks for review; it blocks only when a rule agrees.
+- **Output inspection:** [output-inspection.service.ts](src/services/output-inspection.service.ts) checks results with the detector and local patterns. An unsafe or suspicious result is withheld and the event becomes `BLOCKED`.
+- **Data origin:** [provenance.service.ts](src/services/provenance.service.ts) remembers, per session, that secrets or hostile content were found. That session can then send only to `ALLOWED_EGRESS_DOMAINS`. This survives a restart. It ends when an operator starts a new session for the agent.
+- **Approvals:** bound to a SHA-256 of the request, valid for `APPROVAL_TTL_MINUTES`, rechecked before running, and claimed before execution so each runs at most once. Send `{}` to `/execute` to run the stored request.
+- **Tool timeouts:** `MCP_TOOL_TIMEOUT_MS` (default `5000`) ends a slow tool call and records it as `FAILED`.
 
 ---
 
-## Phase 7 — Tool Execution, Output Inspection & Provenance
+## Connecting an Agent over MCP
 
-- **Output Inspection** (`src/services/output-inspection.service.ts`): Inspects downstream tool outputs (`post_execution` stage) for simulated/real secrets, PII, and indirect prompt injection, redacting/blocking unsafe responses and logging `OUTPUT_INSPECTION_FLAGGED`.
-- **Data Provenance & Exfiltration Prevention** (`src/services/provenance.service.ts`): Tracks per-session/per-agent taint when sensitive data or untrusted content is accessed, blocking subsequent external egress (domains outside `ALLOWED_EGRESS_DOMAINS`) via tools such as `send_email`.
-- **Execution Timeouts & Failure Recording** (`src/services/mcp-client.service.ts`): Enforces `MCP_TOOL_TIMEOUT_MS` (default `5000ms`) and persists `ToolCall.status = FAILED` on downstream timeout/error.
+- **HTTP:** `POST http://localhost:5050/mcp`. An agent sees only the tools it is allowed to use.
+- **Stdio:** `AGENT_ID=code-agent npm run mcp:gateway`
+
+A held call returns `APPROVAL_REQUIRED`. Once a person approves it, the agent repeats the call with identical arguments and it runs once.
+
+## Keys
+
+| Key | Opens |
+| --- | --- |
+| Clerk session (`CLERK_SECRET_KEY`) | `/api`, according to the person's role. See [Sign-in](../README.md#sign-in) |
+| `API_KEY` | The whole `/api`. Used only when Clerk is not configured |
+| `AGENT_KEYS` (`slug=key,slug=key`) | `/mcp` and `POST /api/gateway/intercept`, as that agent only |
+
+Production requires Clerk or `API_KEY`. With none of these set, sign-in is off and `/mcp` trusts the `x-agent-id` header, so use that only for local work. `/api/health` and `/api/health/db` are always public.
+
+**Integration tests:** `npm run test:integration` needs PostgreSQL. It uses its own `agenttrap_test` schema. Set `TEST_MOCK_MCP_URL` to test against the tool server over HTTP.

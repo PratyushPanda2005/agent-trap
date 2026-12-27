@@ -1,5 +1,6 @@
 import type { ApprovalStatus, PolicyDecision, Prisma } from "@prisma/client";
 import { prisma } from "../config/database";
+import { AppError } from "../middleware/error.middleware";
 import { getPaginationOffsets } from "../utils/pagination";
 
 export interface ApprovalListFilter {
@@ -8,6 +9,14 @@ export interface ApprovalListFilter {
   sortOrder: "asc" | "desc";
   status?: ApprovalStatus;
   agentId?: string;
+}
+
+/** Marks overdue pending requests expired so queues and counts stay truthful. */
+export async function expireStaleApprovals() {
+  await prisma.approval.updateMany({
+    where: { status: "PENDING", expiresAt: { lt: new Date() } },
+    data: { status: "EXPIRED" },
+  });
 }
 
 export async function findApprovals(filter: ApprovalListFilter) {
@@ -74,14 +83,31 @@ export async function resolveApproval(input: {
   return prisma.$transaction(async (tx) => {
     const reviewedAt = new Date();
 
-    const approval = await tx.approval.update({
-      where: { id: input.id },
+    const { count } = await tx.approval.updateMany({
+      where: { id: input.id, status: "PENDING", expiresAt: { gte: reviewedAt } },
       data: {
         status: input.status,
         reviewerNote: input.reviewerNote,
         reviewedBy: input.reviewedBy,
         reviewedAt,
       },
+    });
+    if (count === 0) {
+      throw new AppError(
+        "Approval request was already decided or has expired",
+        409,
+        "APPROVAL_ALREADY_DECIDED",
+      );
+    }
+    if (input.status === "DENIED") {
+      await tx.toolCall.updateMany({
+        where: { event: { id: input.eventId } },
+        data: { status: "BLOCKED" },
+      });
+    }
+
+    const approval = await tx.approval.findUniqueOrThrow({
+      where: { id: input.id },
       include: {
         agent: { select: { id: true, name: true, slug: true } },
         event: true,

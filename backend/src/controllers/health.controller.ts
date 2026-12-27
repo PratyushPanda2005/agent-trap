@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import {
   getDatabaseHealth,
+  getIntegrationHealth,
   getServiceHealth,
 } from "../services/health.service";
 import { sendSuccess } from "../utils/api-response";
@@ -29,3 +30,15 @@ export async function getDbHealth(
   }
 }
 
+
+export async function getIntegrations(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    sendSuccess(res, "Integration status", await getIntegrationHealth());
+  } catch (error) {
+    next(error);
+  }
+}
