@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import type { z } from "zod";
 import * as approvalsService from "../services/approvals.service";
+import { currentActor } from "../utils/actor";
 import { sendPaginated, sendSuccess } from "../utils/api-response";
 import type { listApprovalsQuerySchema } from "../validators/approvals.validator";
 
@@ -43,7 +44,8 @@ export async function decideApproval(
       id: String(req.params.id),
       decision: req.body.decision,
       reviewerNote: req.body.reviewerNote,
-      reviewedBy: req.body.reviewedBy,
+      // A verified sign-in outranks any name in the request.
+      reviewedBy: currentActor() ?? req.body.reviewedBy,
     });
     sendSuccess(res, `Approval ${approval.status.toLowerCase()}`, approval);
   } catch (error) {

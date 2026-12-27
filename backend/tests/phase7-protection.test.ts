@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after, before } from "node:test";
+import { env } from "../src/config/env";
 import { inspectToolOutput } from "../src/services/output-inspection.service";
 import {
   checkDataFlowRestriction,
@@ -7,6 +8,31 @@ import {
   getProvenance,
   recordProvenance,
 } from "../src/services/provenance.service";
+
+const configuredMode = env.DETECTION_MODE;
+before(() => {
+  env.DETECTION_MODE = "mock";
+});
+after(() => {
+  env.DETECTION_MODE = configuredMode;
+});
+
+test("output is not treated as safe when the detector is down", async () => {
+  env.DETECTION_MODE = "unavailable";
+  try {
+    const result = await inspectToolOutput({
+      requestId: "req-out-0",
+      agentId: "research-agent",
+      toolName: "list_files",
+      arguments: {},
+      output: { content: [{ type: "text", text: "harmless" }] },
+    });
+    assert.equal(result.blocked, true);
+    assert.equal(result.detection.available, false);
+  } finally {
+    env.DETECTION_MODE = "mock";
+  }
+});
 
 test("inspectToolOutput detects and redacts simulated secrets in tool output", async () => {
   const result = await inspectToolOutput({

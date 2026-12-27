@@ -20,6 +20,23 @@ export async function findPolicyById(id: string) {
   });
 }
 
+/** Picks the most specific active policy: agent and tool, agent, tool, then global. */
+export async function findEffectivePolicy(agentId: string, toolName: string) {
+  const policies = await prisma.policy.findMany({
+    where: {
+      isActive: true,
+      AND: [
+        { OR: [{ agentId }, { agentId: null }] },
+        { OR: [{ toolName }, { toolName: null }] },
+      ],
+    },
+    orderBy: { updatedAt: "desc" },
+  });
+  const specificity = (policy: (typeof policies)[number]) =>
+    (policy.agentId ? 2 : 0) + (policy.toolName ? 1 : 0);
+  return policies.sort((a, b) => specificity(b) - specificity(a))[0] ?? null;
+}
+
 export async function findActiveDefaultPolicy() {
   return prisma.policy.findFirst({
     where: { isActive: true, agentId: null, toolName: null },

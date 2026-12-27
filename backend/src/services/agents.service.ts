@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { AppError } from "../middleware/error.middleware";
+import { recordAdminAction } from "../repositories/audit.repository";
 import * as agentsRepo from "../repositories/agents.repository";
+import { prisma } from "../config/database";
 import { buildPaginatedResult } from "../utils/pagination";
 
 export async function listAgents(filter: agentsRepo.AgentListFilter) {
@@ -24,7 +26,14 @@ export async function updateAgent(
   id: string,
   data: Parameters<typeof agentsRepo.updateAgent>[1],
 ) {
-  return agentsRepo.updateAgent(id, data);
+  const agent = await agentsRepo.updateAgent(id, data);
+  await recordAdminAction(
+    "AGENT_UPDATED",
+    `Updated ${agent.name} (${Object.keys(data).join(", ")})`,
+    { ...data } as Prisma.InputJsonObject,
+    id,
+  );
+  return agent;
 }
 
 export async function deleteAgent(id: string) {
@@ -59,3 +68,13 @@ export async function closeAgentSession(agentId: string, sessionId: string) {
   return { id: sessionId, agentId, status: "CLOSED" as const };
 }
 
+
+/** Tool grants by agent ID or slug, for listing what an MCP client may see. */
+export async function getToolPermissions(idOrSlug: string) {
+  const agent = await prisma.agent.findFirst({
+    where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
+    select: { allowedTools: true, deniedTools: true },
+  });
+  if (!agent) throw new AppError("Agent not found", 404, "NOT_FOUND");
+  return agent;
+}

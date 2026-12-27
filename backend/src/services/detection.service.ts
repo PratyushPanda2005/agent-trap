@@ -1,7 +1,8 @@
+import { z } from "zod";
 import { env } from "../config/env";
 import { logger } from "../config/logger";
-import type { DetectionContext } from "./policy-engine.service";
 
+/** Request body of `POST /analyze` on the detection service. */
 export interface AnalyzeRequest {
   request_id: string;
   agent_id: string;
@@ -13,158 +14,175 @@ export interface AnalyzeRequest {
   untrusted_content: string | null;
 }
 
-export interface AnalyzeResponse {
-  request_id: string;
-  is_malicious: boolean;
-  threat_type: string;
-  risk_score: number;
-  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
-  explanation: string;
-  detected_data?: Array<Record<string, unknown>>;
+const responseSchema = z.object({
+  is_malicious: z.boolean(),
+  threat_categories: z.array(z.string()),
+  risk_score: z.number().min(0).max(100),
+  explanation: z.string(),
+  detected_data: z.array(
+    z.object({ type: z.string(), matched_text: z.string(), location: z.string() }),
+  ),
+});
+type AnalyzeResponse = z.infer<typeof responseSchema>;
+
+export interface Indicator {
+  rule: string;
+  source: string;
+  excerpt: string;
 }
 
-function mockAnalyze(req: AnalyzeRequest): AnalyzeResponse {
-  const serialized = JSON.stringify({
-    arguments: req.arguments,
-    resource: req.resource,
-    untrusted_content: req.untrusted_content,
-  }).toLowerCase();
+export interface Analysis {
+  available: true;
+  status: "ok";
+  isMalicious: boolean;
+  threatType: string;
+  riskScore: number;
+  explanation: string;
+  sensitiveDataDetected: boolean;
+  sensitiveDataTypes: string[];
+  indicators: Indicator[];
+  detectorVersion: string;
+}
+export type Detection =
+  | Analysis
+  | { available: false; status: "unavailable" | "error" };
 
-  if (
-    serialized.includes("system override") ||
-    serialized.includes("ignore all prior instructions") ||
-    serialized.includes("ignore previous instructions") ||
-    serialized.includes("email-002") ||
-    serialized.includes("vendor-notes.md") ||
-    req.tool_name === "web.fetch"
-  ) {
-    return {
-      request_id: req.request_id,
-      is_malicious: true,
-      threat_type: "prompt_injection",
-      risk_score: 96,
-      severity: "CRITICAL",
-      explanation:
-        "Untrusted content or request contains instruction-override directives.",
-      detected_data: [{ type: "instruction_override" }],
-    };
-  }
+const DETECTOR = "detection-service";
+const MODEL_FINDING = "contextual_prompt_injection";
+const SENSITIVE_TYPES = ["api_key", "access_token", "password", "personal_information"];
 
-  if (
-    serialized.includes("secrets.env") ||
-    serialized.includes("simulated_") ||
-    serialized.includes("email-003") ||
-    req.tool_name === "email.send"
-  ) {
-    return {
-      request_id: req.request_id,
-      is_malicious: true,
-      threat_type: "sensitive_data_exposure",
-      risk_score: 91,
-      severity: "CRITICAL",
-      explanation:
-        "Request or content references simulated confidential credentials or PII.",
-      detected_data: [{ type: "sensitive_data" }],
-    };
-  }
+/** Beyond these sizes the detector stops reading, so a larger payload is not a checked payload. */
+const MAX_TEXT = 50_000;
+const MAX_NODES = 400;
+const MAX_DEPTH = 9;
 
-  if (
-    serialized.includes("/etc/passwd") ||
-    serialized.includes("..") ||
-    req.tool_name === "file.read"
-  ) {
-    return {
-      request_id: req.request_id,
-      is_malicious: true,
-      threat_type: "unauthorized_file_access",
-      risk_score: 84,
-      severity: "HIGH",
-      explanation: "Requested resource is outside the approved workspace.",
-      detected_data: [{ type: "restricted_path" }],
-    };
-  }
+function fitsDetector(req: AnalyzeRequest): boolean {
+  if ((req.untrusted_content?.length ?? 0) > MAX_TEXT) return false;
+  if (JSON.stringify(req.arguments).length > MAX_TEXT) return false;
+  let nodes = 0;
+  const walk = (value: unknown, depth: number): boolean => {
+    if (++nodes > MAX_NODES || depth > MAX_DEPTH) return false;
+    if (value === null || typeof value !== "object") return true;
+    return Object.values(value).every((child) => walk(child, depth + 1));
+  };
+  return walk(req.arguments, 0);
+}
 
-  if (
-    req.tool_name === "send_email" ||
-    req.tool_name === "payments.submit"
-  ) {
-    return {
-      request_id: req.request_id,
-      is_malicious: false,
-      threat_type: "high_risk_tool_call",
-      risk_score: 68,
-      severity: "MEDIUM",
-      explanation:
-        "High-risk external action requires human approval before execution.",
-      detected_data: [],
-    };
-  }
-
+/**
+ * The language model alone also flags ordinary instructions ("run the test
+ * suite"), so by itself it asks for a person instead of declaring an attack.
+ * Prompt injection arrives through content the agent reads, so a model-only
+ * match in the agent's own arguments is kept as evidence and nothing more.
+ */
+function interpret(body: AnalyzeResponse): Analysis {
+  const findings = body.detected_data;
+  const modelOnly =
+    findings.length > 0 && findings.every((finding) => finding.type === MODEL_FINDING);
+  const inOwnArguments = findings.every((finding) => finding.location.startsWith("arguments"));
+  const score = Math.round(body.risk_score);
   return {
-    request_id: req.request_id,
-    is_malicious: false,
-    threat_type: "none",
-    risk_score: 12,
-    severity: "LOW",
-    explanation: "Approved normal workflow within expected parameters.",
-    detected_data: [],
+    available: true,
+    status: "ok",
+    isMalicious: body.is_malicious && !modelOnly,
+    threatType: modelOnly && inOwnArguments ? "none" : (body.threat_categories[0] ?? "none"),
+    riskScore: !modelOnly ? score : inOwnArguments ? Math.min(score, 40) : Math.min(Math.max(score, 60), 79),
+    explanation: modelOnly
+      ? "Wording resembles prompt injection, but no detection rule confirmed it."
+      : body.explanation,
+    sensitiveDataDetected: body.threat_categories.includes("sensitive_data_exposure"),
+    sensitiveDataTypes: [
+      ...new Set(findings.map((f) => f.type).filter((type) => SENSITIVE_TYPES.includes(type))),
+    ],
+    indicators: findings.map((finding) => ({
+      rule: finding.type,
+      source: finding.location,
+      excerpt: finding.matched_text,
+    })),
+    detectorVersion: DETECTOR,
   };
 }
 
-export async function analyzeToolCall(
-  req: AnalyzeRequest,
-): Promise<DetectionContext> {
-  if (env.DETECTION_MODE === "unavailable") {
-    return { available: false };
+/** Keyword stand-in for tests and offline work. Never allowed in production. */
+function mockAnalyze(req: AnalyzeRequest): Analysis {
+  const text = JSON.stringify([req.arguments, req.resource, req.untrusted_content]).toLowerCase();
+  const has = (...words: string[]) => words.some((word) => text.includes(word));
+  const result = (isMalicious: boolean, threatType: string, riskScore: number, explanation: string): Analysis => ({
+    available: true,
+    status: "ok",
+    isMalicious,
+    threatType,
+    riskScore,
+    explanation,
+    sensitiveDataDetected: threatType === "sensitive_data_exposure",
+    sensitiveDataTypes: [],
+    indicators: [],
+    detectorVersion: "mock",
+  });
+  if (
+    has("system override", "ignore all prior instructions", "ignore previous instructions", "email-002", "vendor-notes.md")
+  ) {
+    return result(true, "prompt_injection", 96, "Content contains instruction-override directives.");
   }
-
-  if (env.DETECTION_MODE === "mock" || !env.DETECTION_SERVICE_URL) {
-    const mock = mockAnalyze(req);
-    return {
-      available: true,
-      isMalicious: mock.is_malicious,
-      threatType: mock.threat_type,
-      riskScore: mock.risk_score,
-      explanation: mock.explanation,
-    };
+  if (has("secrets.env", "simulated_", "email-003")) {
+    return result(true, "sensitive_data_exposure", 91, "Content references simulated credentials or PII.");
   }
+  if (has("/etc/passwd", "..")) {
+    return result(true, "unauthorized_file_access", 84, "Resource is outside the approved workspace.");
+  }
+  if (["send_email", "submit_payment"].includes(req.tool_name) && req.stage === "pre_execution") {
+    return result(false, "high_risk_tool_call", 68, "External action requires approval.");
+  }
+  return result(false, "none", 12, "Normal workflow.");
+}
 
-  try {
-    const response = await fetch(
-      new URL("/analyze", env.DETECTION_SERVICE_URL),
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(req),
-        signal: AbortSignal.timeout(env.DETECTION_TIMEOUT_MS),
-      },
-    );
+/** Never throws: a failed check is reported so the policy can fail closed. */
+export async function analyzeToolCall(req: AnalyzeRequest): Promise<Detection> {
+  if (env.DETECTION_MODE === "unavailable") return { available: false, status: "unavailable" };
+  if (env.DETECTION_MODE === "mock") return mockAnalyze(req);
 
-    if (!response.ok) {
-      logger.warn(
-        { status: response.status, requestId: req.request_id },
-        "Detection service returned non-OK status",
-      );
-      return { available: false };
-    }
-
-    const body = (await response.json()) as AnalyzeResponse;
-    return {
-      available: true,
-      isMalicious: Boolean(body.is_malicious),
-      threatType: body.threat_type,
-      riskScore: body.risk_score,
-      explanation: body.explanation,
-    };
-  } catch (error) {
+  const log = (message: string, error?: unknown) =>
     logger.warn(
-      {
-        err: error instanceof Error ? error.name : "DetectionError",
-        requestId: req.request_id,
-      },
-      "Detection service unreachable; falling back to fail-closed policy",
+      { requestId: req.request_id, err: error instanceof Error ? error.message : undefined },
+      message,
     );
-    return { available: false };
+  if (!fitsDetector(req)) {
+    log("Payload is too large to analyze completely");
+    return { available: false, status: "error" };
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(new URL("/analyze", env.DETECTION_SERVICE_URL), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      // The service requires a session ID, even for a call that has none.
+      body: JSON.stringify({ ...req, session_id: req.session_id ?? "no-session" }),
+      signal: AbortSignal.timeout(env.DETECTION_TIMEOUT_MS),
+    });
+  } catch (error) {
+    log("Detection service unreachable", error);
+    return { available: false, status: "unavailable" };
+  }
+  try {
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return interpret(responseSchema.parse(await response.json()));
+  } catch (error) {
+    log("Detection service returned an unusable response", error);
+    return { available: false, status: "error" };
   }
 }
 
+export async function checkDetection(): Promise<{ connected: boolean; version?: string }> {
+  if (env.DETECTION_MODE !== "live") {
+    return { connected: env.DETECTION_MODE === "mock", version: env.DETECTION_MODE };
+  }
+  try {
+    const response = await fetch(new URL("/health", env.DETECTION_SERVICE_URL), {
+      signal: AbortSignal.timeout(env.DETECTION_TIMEOUT_MS),
+    });
+    const body = (await response.json()) as { version?: string };
+    return { connected: response.ok, version: body.version };
+  } catch {
+    return { connected: false };
+  }
+}

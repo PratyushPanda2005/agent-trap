@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { AppError } from "../middleware/error.middleware";
+import { recordAdminAction } from "../repositories/audit.repository";
 import * as policiesRepo from "../repositories/policies.repository";
 
 export async function listPolicies(filter?: { isActive?: boolean }) {
@@ -24,7 +25,7 @@ export async function createPolicy(input: {
   isActive: boolean;
   rules?: Record<string, unknown>;
 }) {
-  return policiesRepo.createPolicy({
+  const policy = await policiesRepo.createPolicy({
     name: input.name,
     description: input.description ?? "",
     reviewThreshold: input.reviewThreshold,
@@ -34,6 +35,8 @@ export async function createPolicy(input: {
     rules: input.rules as Prisma.InputJsonValue | undefined,
     ...(input.agentId ? { agent: { connect: { id: input.agentId } } } : {}),
   });
+  await recordAdminAction("POLICY_CREATED", `Created "${policy.name}"`, { ...input } as Prisma.InputJsonObject);
+  return policy;
 }
 
 export async function updatePolicy(
@@ -64,7 +67,7 @@ export async function updatePolicy(
     );
   }
 
-  return policiesRepo.updatePolicy(id, {
+  const policy = await policiesRepo.updatePolicy(id, {
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.description !== undefined ? { description: input.description } : {}),
     ...(input.reviewThreshold !== undefined
@@ -84,9 +87,20 @@ export async function updatePolicy(
         ? { agent: { connect: { id: input.agentId } } }
         : {}),
   });
+  await recordAdminAction("POLICY_UPDATED", `Updated "${policy.name}"`, {
+    before: {
+      reviewThreshold: existing.reviewThreshold,
+      blockThreshold: existing.blockThreshold,
+      isActive: existing.isActive,
+    },
+    changes: { ...input } as Prisma.InputJsonObject,
+  });
+  return policy;
 }
 
 export async function deletePolicy(id: string) {
-  return policiesRepo.deletePolicy(id);
+  const policy = await policiesRepo.deletePolicy(id);
+  await recordAdminAction("POLICY_DELETED", `Deleted "${policy.name}"`, { policyId: id });
+  return policy;
 }
 

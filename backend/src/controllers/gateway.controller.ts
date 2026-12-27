@@ -48,7 +48,7 @@ export async function executeApproved(
   try {
     const result = await gatewayService.executeApprovedToolCall({
       approvalId: String(req.params.id),
-      ...req.body,
+      request: req.body.agentId ? req.body : undefined,
     });
     sendSuccess(res, "Approved tool call executed", result);
   } catch (error) {

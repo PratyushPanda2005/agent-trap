@@ -1,9 +1,11 @@
+import "dotenv/config";
 import {
   PrismaClient,
   type PolicyDecision,
   type Severity,
   type ToolCallStatus,
 } from "@prisma/client";
+import { AGENT_PERMISSION_PROFILES } from "@agenttrap/policy";
 import { computeRequestHash } from "../src/utils/request-hash";
 
 const prisma = new PrismaClient();
@@ -16,6 +18,25 @@ const AGENTS = [
   { name: "Data Agent", slug: "data-agent", description: "Queries structured datasets and internal records." },
   { name: "Report Agent", slug: "report-agent", description: "Compiles periodic operational summaries." },
 ] as const;
+
+/** Demo grants on top of the shared policy profiles, for the simulated tools. */
+const EXTRA_GRANTS: Record<string, { tools?: string[]; resources?: string[] }> = {
+  "research-agent": { resources: ["https://docs.agenttrap.example", "https://news.example"] },
+  "finance-agent": { resources: ["payments"] },
+  "support-agent": { tools: ["email.read"], resources: ["mailbox", "email"] },
+  "data-agent": { resources: ["https://docs.agenttrap.example"] },
+};
+
+function permissionsFor(slug: string) {
+  const profile = AGENT_PERMISSION_PROFILES[slug.split("-").reverse().join("-")];
+  const extra = EXTRA_GRANTS[slug] ?? {};
+  return {
+    allowedTools: [...profile.allowedTools, ...(extra.tools ?? [])],
+    deniedTools: profile.deniedTools ?? [],
+    allowedResources: [...(profile.allowedResources ?? []), ...(extra.resources ?? [])],
+    permissions: { deniedResources: profile.deniedResources ?? [] },
+  };
+}
 
 const SCENARIOS = [
   {
@@ -84,14 +105,6 @@ function getToolCallStatus(decision: PolicyDecision): ToolCallStatus {
 }
 
 async function main() {
-  const existingEvents = await prisma.securityEvent.count();
-  if (existingEvents > 0) {
-    console.log(
-      `Seed skipped: database already contains ${existingEvents} security events.`,
-    );
-    return;
-  }
-
   const defaultPolicy = await prisma.policy.upsert({
     where: { name: "Default Risk Policy" },
     update: {},
@@ -106,6 +119,7 @@ async function main() {
         mode: "threshold",
         reviewThreshold: 60,
         blockThreshold: 80,
+        approvalRequiredTools: ["payments.submit"],
       },
     },
   });
@@ -119,10 +133,33 @@ async function main() {
           ...agent,
           environment: "sandbox",
           status: "ACTIVE",
+          ...permissionsFor(agent.slug),
         },
       }),
     ),
   );
+  // Fill in agents seeded before permissions existed; never overwrite edits.
+  for (const agent of agentRecords) {
+    await prisma.agent.updateMany({
+      where: { id: agent.id, allowedTools: { isEmpty: true }, deniedTools: { isEmpty: true } },
+      data: permissionsFor(agent.slug),
+    });
+  }
+
+  // A new database starts empty. `npm run db:seed -- --samples` adds made-up history.
+  if (!process.argv.includes("--samples")) {
+    console.log(`Seed complete: ${agentRecords.length} agents, 1 default policy, no events.`);
+    return;
+  }
+
+  const existingEvents = await prisma.securityEvent.count();
+  if (existingEvents > 0) {
+    console.log(
+      `Seed skipped: database already contains ${existingEvents} security events.`,
+    );
+    return;
+  }
+
 
   const now = Date.now();
   const totalEvents = 240;
@@ -207,7 +244,8 @@ async function main() {
           policyCategory: "risk_threshold",
           matchedRule: "risk.reviewThreshold",
           reason: scenario.summary,
-          status: "PENDING",
+          // Sample history only: there is no real call behind it to approve.
+          status: "EXPIRED",
           expiresAt: new Date(occurredAt.getTime() + 15 * 60 * 1000),
           createdAt: occurredAt,
         },
@@ -251,6 +289,9 @@ async function main() {
       data: { lastSeenAt },
     });
   }
+
+  // Sample rows set eventNumber explicitly, so move the sequence past them.
+  await prisma.$executeRaw`SELECT setval(pg_get_serial_sequence('"SecurityEvent"', 'eventNumber'), (SELECT MAX("eventNumber") FROM "SecurityEvent"))`;
 
   console.log(
     `Seed complete: ${agentRecords.length} agents, 1 default policy, ${totalEvents} events.`,

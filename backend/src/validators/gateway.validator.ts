@@ -1,27 +1,23 @@
 import { z } from "zod";
 
+// Risk scores and resources are deliberately not accepted from the caller:
+// the gateway derives both itself.
 export const interceptToolCallBodySchema = z.object({
   agentId: z.string().min(1),
   sessionId: z.string().min(1).optional(),
   toolName: z.string().trim().min(1).max(120),
   arguments: z.record(z.unknown()).default({}),
-  resource: z.string().trim().max(300).optional(),
   untrustedContent: z.string().max(50000).optional(),
-  detection: z
+});
+
+/** Empty body runs the stored request; otherwise the payload must match it. */
+export const executeApprovedBodySchema = z.union([
+  z
     .object({
-      available: z.boolean().default(true),
-      isMalicious: z.boolean().optional(),
-      threatType: z.string().trim().min(1).max(100).optional(),
-      riskScore: z.number().int().min(0).max(100).optional(),
-      explanation: z.string().trim().max(500).optional(),
+      agentId: z.string().min(1),
+      toolName: z.string().trim().min(1).max(120),
+      arguments: z.record(z.unknown()).default({}),
     })
-    .optional(),
-});
-
-export const executeApprovedBodySchema = z.object({
-  agentId: z.string().min(1),
-  toolName: z.string().trim().min(1).max(120),
-  arguments: z.record(z.unknown()).default({}),
-  resource: z.string().trim().max(300).optional(),
-});
-
+    .strict(),
+  z.object({}).strict(),
+]);

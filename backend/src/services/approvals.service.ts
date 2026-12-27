@@ -1,10 +1,12 @@
 import { AppError } from "../middleware/error.middleware";
 import * as approvalsRepo from "../repositories/approvals.repository";
 import { buildPaginatedResult } from "../utils/pagination";
+import { redact } from "../utils/redact";
 
 export async function listApprovals(filter: approvalsRepo.ApprovalListFilter) {
+  await approvalsRepo.expireStaleApprovals();
   const { items, total } = await approvalsRepo.findApprovals(filter);
-  return buildPaginatedResult(items, filter.page, filter.limit, total);
+  return buildPaginatedResult(redact(items), filter.page, filter.limit, total);
 }
 
 export async function getApproval(id: string) {
@@ -12,7 +14,7 @@ export async function getApproval(id: string) {
   if (!approval) {
     throw new AppError("Approval request not found", 404, "NOT_FOUND");
   }
-  return approval;
+  return redact(approval);
 }
 
 export async function decideApproval(input: {
@@ -40,7 +42,7 @@ export async function decideApproval(input: {
     );
   }
 
-  return approvalsRepo.resolveApproval({
+  const approval = await approvalsRepo.resolveApproval({
     id: existing.id,
     eventId: existing.eventId,
     agentId: existing.agentId,
@@ -50,5 +52,6 @@ export async function decideApproval(input: {
     reviewerNote: input.reviewerNote,
     reviewedBy: input.reviewedBy,
   });
+  return redact(approval);
 }
 

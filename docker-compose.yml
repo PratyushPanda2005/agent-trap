@@ -1,3 +1,8 @@
+# Start everything with `npm run stack`, which creates the keys in .env first.
+# Only the dashboard, the gateway and PostgreSQL publish ports, all on this
+# machine only. The tool server has none, so agents cannot bypass the gateway.
+x-database-url: &database-url postgresql://${POSTGRES_USER:-agenttrap}:${POSTGRES_PASSWORD:-agenttrap_dev}@postgres:5432/${POSTGRES_DB:-agenttrap}?schema=public
+
 services:
   postgres:
     image: postgres:17
@@ -8,7 +13,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenttrap_dev}
       POSTGRES_DB: ${POSTGRES_DB:-agenttrap}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    networks: [data]
     volumes:
       - agenttrap_postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,13 +28,89 @@ services:
       context: ./mock-mcp-server
     container_name: agenttrap-mock-mcp
     restart: unless-stopped
-    profiles: ["tools"]
     environment:
       PORT: 5002
       MCP_TRANSPORT: http
+    networks: [tools]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:5002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  detection:
+    build:
+      context: ./detection-service
+    container_name: agenttrap-detection
+    restart: unless-stopped
+    environment:
+      # Model strictness: 0.001 raises few false alarms, 0.01 catches subtler attacks.
+      DETECTION_CONTEXTUAL_FPR: ${DETECTION_CONTEXTUAL_FPR:-0.001}
+    networks: [tools]
+
+  # Applies migrations and adds the demo agents, then exits.
+  migrate:
+    build: &backend-build
+      context: .
+      dockerfile: backend/Dockerfile
+    image: agenttrap-backend
+    command: ["sh", "-c", "npx prisma migrate deploy && npx tsx prisma/seed.ts"]
+    environment:
+      DATABASE_URL: *database-url
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    build: *backend-build
+    image: agenttrap-backend
+    container_name: agenttrap-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *database-url
+      DETECTION_SERVICE_URL: http://detection:8000
+      MOCK_MCP_URL: http://mock-mcp-server:5002/mcp
+      FRONTEND_URL: http://localhost:${DASHBOARD_PORT:-8080}
+      # People sign in with Clerk when its key is set, otherwise with API_KEY.
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      API_KEY: ${API_KEY:-}
+      AGENT_KEYS: ${AGENT_KEYS:-}
+      ALLOWED_EGRESS_DOMAINS: ${ALLOWED_EGRESS_DOMAINS:-agenttrap.local}
+      DETECTION_UNAVAILABLE_DECISION: ${DETECTION_UNAVAILABLE_DECISION:-BLOCK}
+      APPROVAL_TTL_MINUTES: ${APPROVAL_TTL_MINUTES:-15}
     ports:
-      - "${MOCK_MCP_PORT:-5002}:5002"
+      - "127.0.0.1:${BACKEND_PORT:-5050}:5050"
+    networks: [edge, data, tools]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      detection:
+        condition: service_healthy
+      mock-mcp-server:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      args:
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:-}
+    container_name: agenttrap-frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8080}:80"
+    networks: [edge]
+    depends_on:
+      backend:
+        condition: service_healthy
+
+networks:
+  edge:
+  data:
+  # No route in or out except through the backend.
+  tools:
+    internal: true
 
 volumes:
   agenttrap_postgres_data:
-

@@ -568,3 +568,71 @@ dialog h2 button {
 dialog h2 button:hover {
   background: var(--paper);
 }
+
+dialog {
+  max-height: 88vh;
+  overflow: auto;
+}
+dl {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+dt {
+  color: var(--soft);
+  font-size: 12px;
+}
+dd {
+  margin: 2px 0 6px;
+  overflow-wrap: anywhere;
+}
+h3 {
+  font-size: 13px;
+  font-weight: 500;
+  margin: 18px 0 8px;
+}
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+li code {
+  display: block;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+pre {
+  background: var(--paper);
+  border-radius: 12px;
+  padding: 12px;
+  margin: 0;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+td.reason {
+  white-space: normal;
+  min-width: 260px;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+[role="alert"] {
+  color: #962f37;
+}
+li .badge {
+  display: inline-block;
+}
+.sign-in {
+  max-width: 420px;
+  display: grid;
+  gap: 10px;
+}
+.sign-in .primary {
+  justify-content: center;
+  margin: 0;
+}

@@ -62,8 +62,21 @@ export function simulate(
     note: "",
   };
 }
-export type Entry = ReturnType<typeof simulate>;
-export function seed() {
+export type Entry = ReturnType<typeof simulate> & {
+  /** API id, in live mode. */
+  key?: string;
+  /** What happened to the call itself, separate from the decision. */
+  execution?: string;
+  /** Seeded history rather than a call the gateway handled. */
+  sample?: boolean;
+  approval?: {
+    id: string;
+    status: string;
+    expiresAt: number;
+    used: boolean;
+  };
+};
+export function seed(): Entry[] {
   const now = Date.now();
   return Array.from({ length: 240 }, (_, i) =>
     simulate(

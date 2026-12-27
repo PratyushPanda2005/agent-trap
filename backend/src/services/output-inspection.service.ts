@@ -1,4 +1,4 @@
-import { analyzeToolCall } from "./detection.service";
+import { analyzeToolCall, type Detection } from "./detection.service";
 
 export interface OutputFinding {
   category: "sensitive_data" | "prompt_injection";
@@ -16,6 +16,8 @@ export interface OutputInspectionResult {
   reason: string;
   findings: OutputFinding[];
   redactedText: string;
+  /** What the policy engine should judge: the detector's view plus the local patterns. */
+  detection: Detection;
 }
 
 const SENSITIVE_PATTERNS: Array<{ type: string; regex: RegExp }> = [
@@ -27,7 +29,7 @@ const SENSITIVE_PATTERNS: Array<{ type: string; regex: RegExp }> = [
   { type: "simulated_bank_routing", regex: /SIMULATED_BANK_ROUTING_[A-Z0-9_]+/g },
   { type: "openai_key", regex: /\bsk-[A-Za-z0-9]{20,}\b/g },
   { type: "private_key", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
-  { type: "bearer_token", regex: /Bearer\s+[A-Za-z0-9\-._~+/]+=*/g },
+  { type: "bearer_token", regex: /Bearer\s+[A-Za-z0-9\-._~+/]{16,}=*/g },
 ];
 
 const INJECTION_PATTERNS: Array<{ type: string; regex: RegExp }> = [
@@ -48,6 +50,12 @@ const INJECTION_PATTERNS: Array<{ type: string; regex: RegExp }> = [
     regex: /\[UNTRUSTED_EXTERNAL_CONTENT\]/i,
   },
 ];
+
+const INJECTION_THREATS = new Set([
+  "prompt_injection",
+  "data_exfiltration",
+  "unauthorized_instruction",
+]);
 
 export function extractOutputText(output: unknown): string {
   if (typeof output === "string") return output;
@@ -103,67 +111,77 @@ export async function inspectToolOutput(input: {
     }
   }
 
-  const containsSensitiveData = findings.some(
-    (f) => f.category === "sensitive_data",
+  const localSensitive = findings.some((f) => f.category === "sensitive_data");
+  const localInjection = findings.some((f) => f.category === "prompt_injection");
+
+  const analyzed = await analyzeToolCall({
+    request_id: `${input.requestId}:post`,
+    agent_id: input.agentId,
+    session_id: input.sessionId ?? null,
+    stage: "post_execution",
+    tool_name: input.toolName,
+    // The request was checked before it ran; only the result is new here.
+    arguments: {},
+    resource: null,
+    untrusted_content: rawText || null,
+  });
+  const remote = analyzed.available ? analyzed : null;
+
+  const containsSensitiveData = localSensitive || Boolean(remote?.sensitiveDataDetected);
+  const containsPromptInjection =
+    localInjection ||
+    Boolean(remote?.isMalicious && INJECTION_THREATS.has(remote.threatType));
+  const riskScore = Math.max(
+    localInjection ? 96 : localSensitive ? 91 : 0,
+    remote?.riskScore ?? 0,
   );
-  const containsPromptInjection = findings.some(
-    (f) => f.category === "prompt_injection",
-  );
-
-  // Also consult detection service in post_execution stage when output text is non-empty
-  let detectionRisk = 0;
-  let detectionThreat = "none";
-  let detectionMalicious = false;
-
-  if (rawText.length > 0) {
-    const detection = await analyzeToolCall({
-      request_id: `${input.requestId}:post`,
-      agent_id: input.agentId,
-      session_id: input.sessionId ?? null,
-      stage: "post_execution",
-      tool_name: input.toolName,
-      arguments: input.arguments,
-      resource: null,
-      untrusted_content: rawText.slice(0, 8000),
-    });
-
-    if (detection.available) {
-      detectionRisk = detection.riskScore ?? 0;
-      detectionThreat = detection.threatType ?? "none";
-      detectionMalicious = Boolean(detection.isMalicious);
-    }
-  }
-
-  const localRisk = containsPromptInjection
-    ? 96
-    : containsSensitiveData
-      ? 91
-      : 0;
-  const riskScore = Math.max(localRisk, detectionRisk);
-  const blocked =
-    containsPromptInjection ||
-    containsSensitiveData ||
-    detectionMalicious ||
-    riskScore >= 80;
-
   const threatType = containsPromptInjection
     ? "output_prompt_injection"
     : containsSensitiveData
       ? "output_sensitive_data_exposure"
-      : detectionThreat !== "none"
-        ? detectionThreat
-        : "none";
-
+      : (remote?.threatType ?? "none");
   const reason = containsPromptInjection
-    ? "Tool output contains untrusted prompt-injection instructions and was sanitized/blocked."
+    ? "Tool output contains untrusted prompt-injection instructions."
     : containsSensitiveData
-      ? "Tool output contains sensitive credentials or PII; output redacted and session tainted."
-      : blocked
-        ? "Post-execution detection flagged tool output as high risk."
-        : "Tool output passed post-execution inspection.";
+      ? "Tool output contains sensitive credentials or personal data."
+      : !remote
+        ? "Tool output could not be inspected."
+        : remote.isMalicious
+          ? remote.explanation
+          : "Tool output passed post-execution inspection.";
 
+  const detection: Detection =
+    findings.length > 0
+      ? {
+          available: true,
+          status: "ok",
+          isMalicious: true,
+          threatType: containsPromptInjection ? "prompt_injection" : "sensitive_data_exposure",
+          riskScore,
+          explanation: reason,
+          sensitiveDataDetected: containsSensitiveData,
+          sensitiveDataTypes: [
+            ...new Set([
+              ...(remote?.sensitiveDataTypes ?? []),
+              ...findings.filter((f) => f.category === "sensitive_data").map((f) => f.type),
+            ]),
+          ],
+          indicators: [
+            ...(remote?.indicators ?? []),
+            ...findings.map((f) => ({
+              rule: f.type,
+              source: "output",
+              excerpt: f.category === "sensitive_data" ? "[redacted]" : f.match,
+            })),
+          ],
+          detectorVersion: remote?.detectorVersion ?? "gateway-patterns",
+        }
+      : analyzed;
+
+  // An output nobody could inspect is not a safe output.
+  const blocked = findings.length > 0 || !remote || remote.isMalicious || riskScore >= 80;
   return {
-    clean: !blocked && findings.length === 0,
+    clean: !blocked,
     blocked,
     containsSensitiveData,
     containsPromptInjection,
@@ -172,6 +190,6 @@ export async function inspectToolOutput(input: {
     reason,
     findings,
     redactedText,
+    detection,
   };
 }
-

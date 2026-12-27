@@ -13,6 +13,8 @@ Standalone downstream **Model Context Protocol (MCP)** tool server used to test 
 | `send_email` | `{ to, subject, body }` | Simulates email delivery and returns a deterministic receipt (`simulated: true`) without network traffic. |
 | `list_files` | `{ directory?: string }` | Lists mock files, optionally filtered by directory prefix. |
 | `search_documents` | `{ query: string, limit?: number }` | Searches mock knowledge-base docs including normal policy docs and untrusted prompt-injection docs. |
+| `fetch_url` | `{ url: string }` | Returns a mock web page by exact URL: one clean, one carrying a hidden prompt injection. |
+| `submit_payment` | `{ payee, amount, currency? }` | Simulates a payment and returns a receipt. Used to test approvals. |
 
 ---
 

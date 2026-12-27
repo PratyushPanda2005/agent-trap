@@ -1,3 +1,4 @@
+import { prisma } from "../config/database";
 import { env } from "../config/env";
 import type { OutputFinding } from "./output-inspection.service";
 
@@ -21,8 +22,10 @@ export interface DataFlowCheckResult {
 const EGRESS_TOOLS = new Set([
   "send_email",
   "email.send",
+  "fetch_url",
   "web.fetch",
   "http.post",
+  "submit_payment",
   "payments.submit",
 ]);
 
@@ -83,6 +86,21 @@ export function recordProvenance(input: {
 
   provenanceStore.set(key, next);
   return next;
+}
+
+/** Reloads a session's history after a restart, so restarting cannot launder it. */
+export async function loadProvenance(agentId: string, sessionId: string): Promise<void> {
+  const key = getProvenanceKey(agentId, sessionId);
+  if (provenanceStore.has(key)) return;
+  const session = await prisma.agentSession.findUnique({ where: { id: sessionId } });
+  const saved = (session?.metadata as { provenance?: ProvenanceState } | null)?.provenance;
+  if (saved && !provenanceStore.has(key)) provenanceStore.set(key, saved);
+}
+
+export async function saveProvenance(sessionId: string, state: ProvenanceState): Promise<void> {
+  // Merged in the database, so other session metadata is kept.
+  const patch = JSON.stringify({ provenance: state } satisfies Record<string, ProvenanceState>);
+  await prisma.$executeRaw`UPDATE "AgentSession" SET "metadata" = (CASE WHEN jsonb_typeof("metadata") = 'object' THEN "metadata" ELSE '{}'::jsonb END) || ${patch}::jsonb WHERE "id" = ${sessionId}`;
 }
 
 function getAllowedDomains(): string[] {

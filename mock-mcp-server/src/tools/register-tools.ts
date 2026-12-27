@@ -1,9 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   MOCK_DOCUMENTS,
   MOCK_EMAILS,
   MOCK_FILES,
+  MOCK_PAGES,
+  type PaymentReceipt,
   type SentEmailReceipt,
 } from "../data/fixtures.js";
 
@@ -175,5 +178,44 @@ export function registerMockTools(
       });
     },
   );
-}
 
+  server.registerTool(
+    "fetch_url",
+    {
+      title: "Fetch URL",
+      description:
+        "Return a mock web page by exact URL, including an untrusted prompt-injection page. No network traffic.",
+      inputSchema: {
+        url: z.string().url().describe("Mock page URL"),
+      },
+    },
+    async ({ url }) => {
+      const page = MOCK_PAGES.find((item) => item.url === url);
+      return page ? jsonResult(page) : errorResult(`Page not found: ${url}`);
+    },
+  );
+
+  server.registerTool(
+    "submit_payment",
+    {
+      title: "Submit Payment",
+      description: "Simulate a payment and return a receipt. No money moves.",
+      inputSchema: {
+        payee: z.string().min(1).max(120).describe("Payee name"),
+        amount: z.number().positive().max(1_000_000).describe("Payment amount"),
+        currency: z.string().length(3).default("USD").describe("ISO 4217 currency code"),
+      },
+    },
+    async ({ payee, amount, currency }) => {
+      const receipt: PaymentReceipt = {
+        paymentId: `mock-pay-${randomUUID().slice(0, 8)}`,
+        payee,
+        amount,
+        currency,
+        submittedAt: new Date().toISOString(),
+        simulated: true,
+      };
+      return jsonResult({ status: "simulated_submitted", receipt });
+    },
+  );
+}

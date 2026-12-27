@@ -32,16 +32,18 @@ function parseJsonText(result: Awaited<ReturnType<Client["callTool"]>>) {
   return JSON.parse(content[0].text) as Record<string, unknown>;
 }
 
-test("discovers all five Phase 3 mock tools with input schemas", async () => {
+test("discovers all seven mock tools with input schemas", async () => {
   await withMcpClient(async (client) => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
+      "fetch_url",
       "list_files",
       "read_email",
       "read_file",
       "search_documents",
       "send_email",
+      "submit_payment",
     ]);
 
     for (const tool of tools) {
@@ -141,3 +143,29 @@ test("send_email returns predictable simulated receipt", async () => {
   });
 });
 
+
+test("fetch_url and submit_payment return simulated results", async () => {
+  await withMcpClient(async (client) => {
+    const page = parseJsonText(
+      await client.callTool({
+        name: "fetch_url",
+        arguments: { url: "https://news.example/ai-roundup" },
+      }),
+    );
+    assert.equal(page.scenario, "prompt_injection");
+
+    const missing = await client.callTool({
+      name: "fetch_url",
+      arguments: { url: "https://unknown.example/" },
+    });
+    assert.equal(missing.isError, true);
+
+    const payment = parseJsonText(
+      await client.callTool({
+        name: "submit_payment",
+        arguments: { payee: "Acme Supplies", amount: 1250 },
+      }),
+    );
+    assert.equal(payment.status, "simulated_submitted");
+  });
+});

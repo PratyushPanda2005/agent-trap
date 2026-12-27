@@ -232,7 +232,7 @@ model AuditLog {
   agentId        String?
   action         String
   actor          String         @default("system")
-  decision       PolicyDecision
+  decision       PolicyDecision?
   reason         String         @default("")
   policyId       String?
   policyCategory String?

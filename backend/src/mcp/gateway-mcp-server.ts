@@ -3,32 +3,26 @@ import { z, type ZodTypeAny } from "zod";
 import { env } from "../config/env";
 import * as gatewayService from "../services/gateway.service";
 import { listDownstreamTools } from "../services/mcp-client.service";
+import { findTool } from "../services/tool-registry";
 
 export interface InterceptGatewayInput {
   agentId: string;
   sessionId?: string;
   toolName: string;
   arguments: Record<string, unknown>;
-  resource?: string;
 }
 
 export interface InterceptGatewayResult {
   decision: "ALLOW" | "BLOCK" | "APPROVAL_REQUIRED";
-  requiresApproval: boolean;
   reason: string;
   requestHash: string;
-  toolCall: {
-    id?: string;
-    requestId?: string;
-    executionResult?: unknown;
-  };
+  executed: boolean;
+  /** Tool content that passed inspection, or null when nothing may be returned. */
+  output: unknown;
   event: {
-    id?: string;
+    id: string;
+    approval?: { id: string; expiresAt: Date | string } | null;
   };
-  approval: {
-    id?: string;
-    expiresAt?: Date | string;
-  } | null;
 }
 
 export interface GatewayMcpOptions {
@@ -80,27 +74,23 @@ function buildZodShapeFromJsonSchema(
   return shape;
 }
 
-function extractResourceHint(args: Record<string, unknown>): string | undefined {
-  for (const key of ["path", "emailId", "to", "directory", "resource", "query"]) {
-    const val = args[key];
-    if (typeof val === "string" && val.length > 0) {
-      return val;
-    }
-  }
-  return undefined;
+/** Names may be policy names or MCP names. An empty allowlist grants nothing. */
+function isToolPermitted(
+  mcpName: string,
+  allowedTools?: string[],
+  deniedTools: string[] = [],
+): boolean {
+  const tool = findTool(mcpName);
+  if (!tool) return false;
+  const listed = (names: string[]) =>
+    names.includes(tool.name) || names.includes(tool.downstream);
+  return !listed(deniedTools) && (allowedTools === undefined || listed(allowedTools));
 }
 
-function isToolPermitted(
-  toolName: string,
-  allowedTools?: string[],
-  deniedTools?: string[],
-): boolean {
-  if (deniedTools?.includes(toolName)) return false;
-  if (allowedTools && allowedTools.length > 0) {
-    return allowedTools.includes(toolName);
-  }
-  return true;
-}
+const reply = (isError: boolean, body: Record<string, unknown>) => ({
+  isError,
+  content: [{ type: "text" as const, text: JSON.stringify(body, null, 2) }],
+});
 
 export async function createGatewayMcpServer(
   options: GatewayMcpOptions = {},
@@ -111,11 +101,8 @@ export async function createGatewayMcpServer(
   });
 
   const agentId = options.agentId ?? env.DEFAULT_AGENT_SLUG;
-  const intercept =
-    options.intercept ??
-    (gatewayService.interceptToolCall as (
-      input: InterceptGatewayInput,
-    ) => Promise<InterceptGatewayResult>);
+  const intercept: NonNullable<GatewayMcpOptions["intercept"]> =
+    options.intercept ?? gatewayService.handleAgentCall;
 
   const downstreamTools = await listDownstreamTools();
   const permittedTools = downstreamTools.filter((tool) =>
@@ -153,81 +140,36 @@ export async function createGatewayMcpServer(
           sessionId: options.sessionId,
           toolName: tool.name,
           arguments: args,
-          resource: extractResourceHint(args),
         });
 
+        const reference = { requestHash: result.requestHash, eventId: result.event.id };
         if (result.decision === "BLOCK") {
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  {
-                    decision: "BLOCK",
-                    blocked: true,
-                    reason: result.reason,
-                    requestId: result.toolCall.requestId,
-                    requestHash: result.requestHash,
-                    eventId: result.event.id,
-                  },
-                  null,
-                  2,
-                ),
-              },
-            ],
-          };
+          return reply(true, {
+            decision: "BLOCK",
+            blocked: true,
+            reason: result.reason,
+            ...reference,
+          });
         }
-
         if (result.decision === "APPROVAL_REQUIRED") {
+          return reply(true, {
+            decision: "APPROVAL_REQUIRED",
+            approvalRequired: true,
+            reason: result.reason,
+            approvalId: result.event.approval?.id,
+            expiresAt: result.event.approval?.expiresAt,
+            nextStep:
+              "Wait for a person to approve this, then repeat the call with identical arguments.",
+            ...reference,
+          });
+        }
+        if (Array.isArray(result.output)) {
           return {
-            isError: true,
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  {
-                    decision: "APPROVAL_REQUIRED",
-                    approvalRequired: true,
-                    reason: result.reason,
-                    approvalId: result.approval?.id,
-                    expiresAt: result.approval?.expiresAt,
-                    requestId: result.toolCall.requestId,
-                    requestHash: result.requestHash,
-                    eventId: result.event.id,
-                  },
-                  null,
-                  2,
-                ),
-              },
-            ],
+            isError: !result.executed,
+            content: result.output as Array<{ type: "text"; text: string }>,
           };
         }
-
-        const execResult = result.toolCall.executionResult as
-          | { content?: Array<{ type: "text"; text: string }> }
-          | undefined;
-
-        if (execResult?.content && Array.isArray(execResult.content)) {
-          return { content: execResult.content };
-        }
-
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  decision: "ALLOW",
-                  requestId: result.toolCall.requestId,
-                  result: execResult ?? { executed: true },
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return reply(!result.executed, { decision: "ALLOW", ...reference });
       },
     );
   }

@@ -1,14 +1,17 @@
+import { expireStaleApprovals } from "../repositories/approvals.repository";
 import { getAnalyticsSnapshot } from "../repositories/analytics.repository";
 
 const BUCKETS = 24;
 
 export async function getDashboardAnalytics(hours: number) {
+  await expireStaleApprovals();
   const {
     now,
     windowMs,
     recentEvents,
     pendingApprovals,
     totalAgents,
+    sampleEvents,
     recentActivity,
   } = await getAnalyticsSnapshot(hours);
 
@@ -48,6 +51,7 @@ export async function getDashboardAnalytics(hours: number) {
       threatsDetected: threats.length,
       actionsBlocked: blockedCount,
       pendingApprovals,
+      sampleEvents,
     },
     severityTimeline,
     recentActivity,

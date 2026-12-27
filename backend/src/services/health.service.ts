@@ -1,4 +1,6 @@
 import { checkDatabaseConnection } from "../config/database";
+import { checkDetection } from "./detection.service";
+import { listDownstreamTools } from "./mcp-client.service";
 import { env } from "../config/env";
 import type { DatabaseHealth, ServiceHealth } from "../types/common.types";
 
@@ -36,3 +38,21 @@ export async function getDatabaseHealth(): Promise<DatabaseHealth> {
   };
 }
 
+
+export async function getIntegrationHealth() {
+  const [database, detection, tools] = await Promise.all([
+    checkDatabaseConnection(),
+    checkDetection(),
+    listDownstreamTools().then(
+      (items) => ({ connected: true, tools: items.length }),
+      () => ({ connected: false, tools: 0 }),
+    ),
+  ]);
+  return {
+    gateway: { connected: true },
+    database: { connected: database.connected },
+    detection,
+    tools,
+    detectionFallback: env.DETECTION_UNAVAILABLE_DECISION,
+  };
+}
