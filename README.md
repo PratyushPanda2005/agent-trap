@@ -10,7 +10,7 @@ A security gateway between AI agents and their tools. Every tool call is checked
 | `detection-service/` | Threat detector: rules plus a local language model (Python, FastAPI) |
 | `mock-mcp-server/` | Simulated tools; nothing real is sent, read or paid |
 
-Product requirements and current status are in [PRD.md](PRD.md).
+Product requirements and current status are in [PRD.md](docs\product\PRD.md).
 
 ## Run everything in Docker
 
