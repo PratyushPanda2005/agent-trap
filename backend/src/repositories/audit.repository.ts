@@ -21,9 +21,14 @@ export async function recordAdminAction(
   details: Prisma.InputJsonValue,
   agentId?: string,
 ) {
-  await prisma.auditLog.create({
-    data: { action, actor: currentActor() ?? "console-admin", reason, details, agentId },
-  });
+  const data: Prisma.AuditLogUncheckedCreateInput = {
+    action,
+    actor: currentActor() ?? "console-admin",
+    reason,
+    details,
+    ...(agentId !== undefined ? { agentId } : {}),
+  };
+  await prisma.auditLog.create({ data });
 }
 
 export async function findAuditLogs(filter: AuditLogFilter) {
